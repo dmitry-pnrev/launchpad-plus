@@ -324,7 +324,9 @@ final class ClearGlassView: NSVisualEffectView {
                 if kind == "CABackdropLayer" {
                     let filters = (part.filters ?? []).compactMap { $0 as? NSObject }
                     let blur = filters.filter { ($0.value(forKey: "name") as? String) == "gaussianBlur" }
-                    blur.forEach { $0.setValue(blurRadius, forKey: "inputRadius") }
+                    for filter in blur where (filter.value(forKey: "inputRadius") as? NSNumber)?.doubleValue != Double(blurRadius) {
+                        filter.setValue(blurRadius, forKey: "inputRadius")
+                    }
                     if blur.count != filters.count { part.filters = blur }
                 } else if (part.name == "fill" || part.name == "tone" || kind.contains("Chameleon")) && !part.isHidden {
                     part.isHidden = true

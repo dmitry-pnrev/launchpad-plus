@@ -21,7 +21,7 @@ struct LaunchpadView: View {
                         else { store.dismiss?() }
                     }
                     .contextMenu {
-                        Button("New Folder") { withAnimation(.spring(duration: 0.35)) { store.createFolder() } }
+                        Button("New Folder") { store.createFolder() }
                         Button("Add Application…") { store.chooseApps?() }
                         Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
                         Divider()
@@ -48,15 +48,13 @@ struct LaunchpadView: View {
                 }
                 .scaleEffect(store.isShown ? 1 : 1.06)
                 .opacity(store.isShown ? 1 : 0)
-                // Blur can't be captured offscreen, so screenshots fade the grid behind overlays instead.
-                .opacity(Screenshots.isRendering && (store.openFolderID != nil || store.showingOrganizer) ? 0.03 : 1)
+                // Keep the desktop blur and grid intact. Only the organizer needs a second backdrop.
+                .opacity(Screenshots.isRendering && store.showingOrganizer ? 0.03 : 1)
 
-                // Behind folders and the organizer: a material layer that the window server blurs. Fading its
-                // opacity is far cheaper than animating a SwiftUI blur over the whole grid.
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .environment(\.colorScheme, .dark)
-                    .opacity(!Screenshots.isRendering && (store.openFolderID != nil || store.showingOrganizer) ? 1 : 0)
+                    .opacity(!Screenshots.isRendering && store.showingOrganizer ? 1 : 0)
                     .allowsHitTesting(false)
                     .ignoresSafeArea()
 
@@ -84,7 +82,7 @@ struct LaunchpadView: View {
 
                 HStack(spacing: 12) {
                     CircleButton(symbol: "folder.badge.plus", help: "New Folder") {
-                        withAnimation(.spring(duration: 0.35)) { store.createFolder() }
+                        store.createFolder()
                     }
                     CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
                         withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
@@ -111,6 +109,7 @@ struct LaunchpadView: View {
                         .zIndex(11)
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
             .coordinateSpace(.named(launchpadSpace))
             // Apps dragged in from Finder join the grid, wherever they live on disk.
             .dropDestination(for: URL.self) { urls, _ in
@@ -535,7 +534,7 @@ struct FolderIcon: View {
                         let i = row * 3 + col
                         if i < apps.count {
                             MiniIcon(path: apps[i], size: tile, radius: tileRadius)
-                                .matched(matched && store.openFolderID == nil ? "app-" + apps[i] : nil, in: morph)
+                                .matched(matched ? "mini-" + folder.id.uuidString + apps[i] : nil, in: morph)
                         } else {
                             Color.clear.frame(width: tile, height: tile)
                         }
@@ -630,7 +629,7 @@ struct FolderOverlay: View {
         let totalRows = (folder.apps.count + columns - 1) / columns
         let visibleRows = max(1, min(totalRows, Int(layout.gridSize.height * 0.7 / cell.height)))
         ZStack {
-            Color.black.opacity(0.2)
+            Color.black.opacity(0.36)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.spring(duration: 0.34, bounce: 0.05)) { store.closeFolder() } }
 
