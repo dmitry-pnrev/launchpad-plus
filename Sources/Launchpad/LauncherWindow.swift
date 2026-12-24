@@ -189,10 +189,10 @@ final class LauncherController {
             else if searching { store.query = "" }
             else { hide() }
             return true
-        case kVK_LeftArrow where !searching && !store.editingFolderName:
+        case kVK_LeftArrow where !searching && store.openFolderID == nil && !store.editingFolderName:
             withAnimation(.snappy(duration: 0.32)) { store.goToPage(store.currentPage - 1) }
             return true
-        case kVK_RightArrow where !searching && !store.editingFolderName:
+        case kVK_RightArrow where !searching && store.openFolderID == nil && !store.editingFolderName:
             withAnimation(.snappy(duration: 0.32)) { store.goToPage(store.currentPage + 1) }
             return true
         case kVK_LeftArrow where searching: return moveSelection(-1)

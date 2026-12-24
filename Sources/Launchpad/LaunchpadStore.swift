@@ -15,7 +15,14 @@ final class LaunchpadStore {
     var searchFocusRequest = 0
     var currentPage = 0
     var swipeOffset: CGFloat = 0
-    var openFolderID: UUID?
+    // Keep the grid stable while edits are saved to the live layout.
+    private var frozenGrid: [LayoutEntry]?
+    var openFolderID: UUID? {
+        didSet {
+            if openFolderID == nil { frozenGrid = nil }
+            else if frozenGrid == nil { frozenGrid = entries }
+        }
+    }
     var folderTargetID: String?
     /// The icon being dragged, if any (see Arranging.swift).
     var drag: DragState?
@@ -71,9 +78,11 @@ final class LaunchpadStore {
         gridRows = rows
         currentPage = min(firstVisible / perPage, pageCount - 1)
     }
-    var pageCount: Int { max(1, Int(ceil(Double(entries.count) / Double(perPage)))) }
+    private var gridEntries: [LayoutEntry] { frozenGrid ?? entries }
+    var pageCount: Int { max(1, Int(ceil(Double(gridEntries.count) / Double(perPage)))) }
 
     func page(_ index: Int) -> ArraySlice<LayoutEntry> {
+        let entries = gridEntries
         let start = index * perPage
         guard start < entries.count else { return [] }
         return entries[start..<min(entries.count, start + perPage)]
@@ -324,6 +333,7 @@ final class LaunchpadStore {
         openFolderID = nil
         editingFolderName = false
         updateFolder(id) { _ in }
+        currentPage = min(currentPage, pageCount - 1)
     }
 
     /// Creates a folder (optionally around an app, taking its slot) and opens it for naming.
@@ -332,9 +342,9 @@ final class LaunchpadStore {
         if let app, let i = index(of: app) {
             entries[i] = .folder(folder)
         } else {
-            let end = min(entries.count, (currentPage + 1) * perPage)
+            frozenGrid = entries
+            let end = min(entries.count, (currentPage + 1) * perPage - 1)
             entries.insert(.folder(folder), at: end)
-            if end >= (currentPage + 1) * perPage { goToPage(currentPage + 1) }
         }
         openFolderID = folder.id
         save()

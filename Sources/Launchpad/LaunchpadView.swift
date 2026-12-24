@@ -46,7 +46,7 @@ struct LaunchpadView: View {
                         .opacity(store.query.isEmpty && store.pageCount > 1 ? 1 : 0)
                         .frame(height: layout.bottomInset)
                 }
-                .scaleEffect(store.isShown ? (store.openFolderID != nil ? 0.96 : 1) : 1.06)
+                .scaleEffect(store.isShown ? 1 : 1.06)
                 .opacity(store.isShown ? 1 : 0)
                 // Blur can't be captured offscreen, so screenshots fade the grid behind overlays instead.
                 .opacity(Screenshots.isRendering && (store.openFolderID != nil || store.showingOrganizer) ? 0.03 : 1)
@@ -328,6 +328,7 @@ struct PagedGrid: View {
         PageStrip(store: store, layout: layout, width: width)
             .offset(x: -CGFloat(store.currentPage) * width + store.swipeOffset)
             .frame(width: width, alignment: .leading)
+            .clipped()
             .padding(.top, 30)
     }
 }
@@ -534,7 +535,7 @@ struct FolderIcon: View {
                         let i = row * 3 + col
                         if i < apps.count {
                             MiniIcon(path: apps[i], size: tile, radius: tileRadius)
-                                .matched(matched ? "app-" + apps[i] : nil, in: morph)
+                                .matched(matched && store.openFolderID == nil ? "app-" + apps[i] : nil, in: morph)
                         } else {
                             Color.clear.frame(width: tile, height: tile)
                         }
@@ -610,7 +611,14 @@ struct FolderOverlay: View {
     let folder: Folder
     let layout: GridLayout
     @FocusState private var nameFocused: Bool
-    @State private var addingApps = false
+    @State private var addingApps: Bool
+
+    init(store: LaunchpadStore, folder: Folder, layout: GridLayout) {
+        self.store = store
+        self.folder = folder
+        self.layout = layout
+        _addingApps = State(initialValue: folder.apps.isEmpty)
+    }
     @Environment(\.launchpadNamespace) private var morph
 
     var body: some View {
@@ -702,7 +710,6 @@ struct FolderOverlay: View {
             // A brand-new folder starts with its name selected and the app picker open.
             if folder.name == "New Folder" && folder.apps.count <= 1 {
                 nameFocused = true
-                addingApps = folder.apps.isEmpty
             }
         }
     }
