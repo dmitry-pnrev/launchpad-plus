@@ -21,12 +21,14 @@ struct LaunchpadView: View {
                         else { store.dismiss?() }
                     }
                     .contextMenu {
-                        Button("New Folder") { store.createFolder() }
-                        Button("Add Application…") { store.chooseApps?() }
-                        if store.activeTab == nil {
-                            Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
+                        if !store.showingList {
+                            Button("New Folder") { store.createFolder() }
+                            Button("Add Application…") { store.chooseApps?() }
+                            if store.activeTab == nil {
+                                Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
+                            }
+                            Divider()
                         }
-                        Divider()
                         Button("Settings…") { store.openSettings?() }
                     }
 
@@ -35,8 +37,10 @@ struct LaunchpadView: View {
                         .padding(.top, layout.topInset)
                         .frame(height: layout.topInset + 44, alignment: .bottom)
 
+                    OrderBar(store: store).frame(height: 40)
+
                     Group {
-                        if store.query.isEmpty {
+                        if !store.showingList {
                             if let tab = store.activeTab, tab.entries.isEmpty {
                                 Button("Выбрать приложения") { store.editTab(tab) }.buttonStyle(.glass)
                                     .frame(maxWidth: .infinity)
@@ -45,12 +49,13 @@ struct LaunchpadView: View {
                             }
                         } else {
                             SearchResults(store: store, layout: layout)
+                                .id(store.showHidden ? "hidden" : store.order.rawValue)
                         }
                     }
                     .frame(maxHeight: .infinity)
 
                     PageDots(store: store)
-                        .opacity(store.query.isEmpty && store.pageCount > 1 ? 1 : 0)
+                        .opacity(!store.showingList && store.pageCount > 1 ? 1 : 0)
                         .frame(height: layout.bottomInset)
                 }
                 .scaleEffect(store.isShown ? 1 : 1.06)
@@ -87,7 +92,7 @@ struct LaunchpadView: View {
                         .zIndex(4)
                 }
 
-                if store.openFolderID == nil && !store.showingOrganizer {
+                if !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
                     TabBar(store: store)
                         .frame(width: min(CGFloat(100 + 125 * store.tabs.count), max(180, geo.size.width / 2 - 180)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -100,13 +105,19 @@ struct LaunchpadView: View {
                 }
 
                 HStack(spacing: 12) {
-                    CircleButton(symbol: "folder.badge.plus", help: "New Folder") {
-                        store.createFolder()
-                    }
-                    if store.activeTab == nil {
-                        CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
-                            withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                    if !store.showingList {
+                        CircleButton(symbol: "folder.badge.plus", help: "New Folder") {
+                            store.createFolder()
                         }
+                        if store.activeTab == nil {
+                            CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
+                                withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                            }
+                        }
+                    }
+                    CircleButton(symbol: store.showHidden ? "eye.fill" : "eye.slash",
+                                 help: store.showHidden ? "Вернуться к приложениям" : "Показать скрытые приложения") {
+                        store.toggleHidden()
                     }
                     CircleButton(symbol: "gearshape.fill", help: "Settings") { store.openSettings?() }
                 }
@@ -135,7 +146,7 @@ struct LaunchpadView: View {
             // Apps dragged in from Finder join the grid, wherever they live on disk.
             .dropDestination(for: URL.self) { urls, _ in
                 let apps = urls.filter { $0.pathExtension == "app" }
-                guard !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
+                guard !store.showHidden, !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
                 store.query = ""
                 withAnimation(.spring(duration: 0.35)) { _ = store.addApps(apps) }
                 return true
@@ -183,7 +194,7 @@ struct GridLayout {
         let top = insets.top + max(28, size.height * 0.045)
         let bottom = insets.bottom + 56
         let sidePadding = min(size.width * 0.12, 240)
-        let height = size.height - top - 44 - bottom - 30
+        let height = size.height - top - 44 - 40 - bottom - 30
         return (CGSize(width: max(200, size.width - sidePadding * 2), height: max(150, height)), top, bottom)
     }
 
@@ -307,10 +318,10 @@ struct SearchResults: View {
         let results = store.searchResults
         if results.isEmpty {
             VStack(spacing: 6) {
-                Text("No Results")
+                Text(store.showHidden && store.hiddenItems.isEmpty ? "Нет скрытых приложений" : "Нет результатов")
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
-                Text("No apps match \u{201C}\(store.query.trimmingCharacters(in: .whitespaces))\u{201D}")
+                Text(store.showHidden && store.hiddenItems.isEmpty ? "Нажмите «Готово», чтобы вернуться" : "Попробуйте другой запрос")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.45))
                     .lineLimit(1)
@@ -324,9 +335,23 @@ struct SearchResults: View {
                         AppCell(app: app, iconSize: layout.iconSize, highlighted: index == store.selection)
                             .frame(width: layout.cell.width, height: layout.cell.height)
                             .contentShape(Rectangle())
-                            .onTapGesture { store.launch(app) }
+                            .overlay(alignment: .topTrailing) {
+                                if store.showHidden {
+                                    Image(systemName: "arrow.uturn.backward.circle.fill")
+                                        .font(.title2).foregroundStyle(.white).padding(6).allowsHitTesting(false)
+                                }
+                            }
+                            .onTapGesture { if store.showHidden { store.restore(app) } else { store.launch(app) } }
+                            .help(store.showHidden ? "Вернуть в Launchpad" : app.name)
                             .onHover { if $0 { store.selection = index } }
-                            .contextMenu { AppMenu(store: store, app: app, folderID: nil) }
+                            .contextMenu {
+                                if store.showHidden {
+                                    Button("Вернуть в Launchpad") { store.restore(app) }
+                                    Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
+                                } else {
+                                    AppMenu(store: store, app: app, folderID: nil)
+                                }
+                            }
                     }
                 }
                 .frame(width: layout.gridSize.width)
@@ -461,6 +486,7 @@ struct AppMenu: View {
     var body: some View {
         Button("Open") { store.launch(app) }
         Button("Show in Finder") { store.showInFinder(app) }
+        Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
         let groups = store.folderGroups(for: app.id)
         if !groups.isEmpty {
             Menu("Переместить в папку") {
@@ -486,7 +512,7 @@ struct AppMenu: View {
             }
         }
         Button("Hide from Launchpad") { withAnimation(.spring(duration: 0.3)) { store.hide(app) } }
-        if folderID == nil && store.index(of: app.id) != nil {
+        if !store.showingList && folderID == nil && store.index(of: app.id) != nil {
             Button("New Folder with “\(app.name)”") {
                 withAnimation(.spring(duration: 0.35)) { store.createFolder(with: app.id) }
             }

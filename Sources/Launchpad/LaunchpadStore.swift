@@ -6,6 +6,69 @@ import Observation
 @MainActor @Observable
 final class LaunchpadStore {
     private(set) var apps: [String: AppInfo] = [:]
+    private(set) var order: AppOrder = .manual
+    private(set) var showHidden = false
+    private(set) var hiddenItems: [AppInfo] = []
+    private var usage: [String: AppUsage] = [:]
+    var showingList: Bool { showHidden || order != .manual || !query.isEmpty }
+
+    func recordActivation(_ url: URL, at date: Date = Date()) {
+        let path = url.resolvingSymlinksInPath().path
+        guard apps[path] != nil else { return }
+        var item = usage[path] ?? AppUsage()
+        item.count += 1
+        item.last = date
+        usage[path] = item
+        if persistsLayout, let data = try? JSONEncoder().encode(usage) {
+            UserDefaults.standard.set(data, forKey: "appUsage")
+        }
+    }
+
+    func setOrder(_ value: AppOrder) {
+        guard drag == nil else { return }
+        order = value
+        selection = 0
+        swipeOffset = 0
+        isEditing = false
+    }
+
+    func toggleHidden() {
+        guard drag == nil else { return }
+        showHidden.toggle()
+        query = ""
+        selection = 0
+        swipeOffset = 0
+        isEditing = false
+        if showHidden { refreshHidden() }
+    }
+
+    private func refreshHidden() {
+        hiddenItems = hiddenApps.compactMap { AppScanner.app(at: URL(fileURLWithPath: $0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func restore(_ app: AppInfo) {
+        guard hiddenApps.remove(app.id) != nil else { return }
+        selection = 0
+        reload()
+    }
+
+    private var candidates: [AppInfo] {
+        if showHidden { return hiddenItems }
+        if order == .manual { return Array(apps.values) }
+        let items = activeTab?.paths.compactMap { apps[$0] } ?? Array(apps.values)
+        return items.sorted { a, b in
+            let left = usage[a.id] ?? AppUsage(), right = usage[b.id] ?? AppUsage()
+            if order == .newest {
+                if a.added != b.added { return a.added > b.added }
+            } else {
+                if order == .frequent && left.count != right.count { return left.count > right.count }
+                if left.last != right.last { return left.last > right.last }
+            }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
     private var allEntries: [LayoutEntry] = []
     private(set) var tabs: [LauncherTab] = []
     private var tabIndex: Int?
@@ -242,6 +305,10 @@ final class LaunchpadStore {
 
     init(persistsLayout: Bool = true) {
         self.persistsLayout = persistsLayout
+        if persistsLayout, let data = UserDefaults.standard.data(forKey: "appUsage"),
+           let saved = try? JSONDecoder().decode([String: AppUsage].self, from: data) {
+            usage = saved
+        }
         if persistsLayout, let data = try? Data(contentsOf: tabsURL),
            let saved = try? JSONDecoder().decode([LauncherTab].self, from: data) {
             tabs = saved
@@ -287,6 +354,7 @@ final class LaunchpadStore {
     }
 
     private func apply(_ scanned: [AppInfo]) {
+        if showHidden { refreshHidden() }
         refreshGeneration += 1 // results of any in-flight background scan are now stale
         apps = Dictionary(scanned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
@@ -384,7 +452,7 @@ final class LaunchpadStore {
 
     var searchResults: [AppInfo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return [] }
+        guard !q.isEmpty else { return showingList ? candidates : [] }
         func score(_ app: AppInfo) -> Int? {
             let name = app.name.lowercased()
             if name == q { return 0 }
@@ -397,7 +465,7 @@ final class LaunchpadStore {
             if let bundle = app.bundleID?.lowercased(), bundle.contains(q) { return 5 }
             return nil
         }
-        let scored: [(app: AppInfo, rank: Int)] = apps.values.compactMap { app in
+        let scored: [(app: AppInfo, rank: Int)] = candidates.compactMap { app in
             guard let rank = score(app) else { return nil }
             return (app, rank)
         }
@@ -421,7 +489,7 @@ final class LaunchpadStore {
     func launchSelection() {
         let results = searchResults
         guard results.indices.contains(selection) else { return }
-        launch(results[selection])
+        if showHidden { restore(results[selection]) } else { launch(results[selection]) }
     }
 
     func showInFinder(_ app: AppInfo) {

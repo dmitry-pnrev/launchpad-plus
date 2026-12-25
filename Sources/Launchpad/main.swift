@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NSApp.mainMenu = makeMenu()
         store.openSettings = { [weak self] in self?.showSettings() }
         applyPreferences()
@@ -24,6 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let atLogin = event?.eventID == kAEOpenApplication
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         if !atLogin { launcher.show() }
+    }
+
+    @objc private func activated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.activationPolicy == .regular, let url = app.bundleURL else { return }
+        store.recordActivation(url)
     }
 
     /// An app dropped on our Dock icon, or opened with Launchpad from Finder: add it and show where it landed.

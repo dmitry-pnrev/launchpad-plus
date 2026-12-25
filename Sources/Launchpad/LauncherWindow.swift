@@ -114,6 +114,7 @@ final class LauncherController {
         removeMonitors()
         store.tabDraft = nil
         store.cancelDrag()
+        if store.showHidden { store.toggleHidden() }
         store.isEditing = false
         store.closeFolder()
         withAnimation(.easeIn(duration: 0.16)) { store.isShown = false }
@@ -183,7 +184,7 @@ final class LauncherController {
             if Int(event.keyCode) == kVK_Escape { store.tabDraft = nil; return true }
             return false
         }
-        let searching = !store.query.isEmpty
+        let searching = store.showingList
         let columns = store.gridColumns
         switch Int(event.keyCode) {
         case kVK_Escape:
@@ -191,7 +192,9 @@ final class LauncherController {
             else if store.showingOrganizer { withAnimation(.spring(duration: 0.3)) { store.showingOrganizer = false } }
             else if store.isEditing { withAnimation(.spring(duration: 0.3)) { store.isEditing = false } }
             else if store.openFolderID != nil { withAnimation(.spring(duration: 0.34, bounce: 0.05)) { store.closeFolder() } }
-            else if searching { store.query = "" }
+            else if !store.query.isEmpty { store.query = "" }
+            else if store.showHidden { store.toggleHidden() }
+            else if store.order != .manual { store.setOrder(.manual) }
             else { hide() }
             return true
         case kVK_LeftArrow where !searching && store.openFolderID == nil && !store.editingFolderName:
@@ -243,7 +246,7 @@ final class LauncherController {
     }
 
     private func handleScroll(_ event: NSEvent) -> Bool {
-        guard store.tabDraft == nil, !store.overTabBar, store.query.isEmpty, store.openFolderID == nil, !store.showingOrganizer else { return false }
+        guard store.tabDraft == nil, !store.overTabBar, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else { return false }
         let width = panel.frame.width
         if event.hasPreciseScrollingDeltas {
             // Trackpad: follow the fingers, then snap to a page.

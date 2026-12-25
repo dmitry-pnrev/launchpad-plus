@@ -6,6 +6,7 @@ struct AppInfo: Identifiable, Hashable {
     let name: String
     let url: URL
     let bundleID: String?
+    let added: Date
 }
 
 struct Folder: Codable, Hashable {
@@ -57,7 +58,10 @@ enum AppScanner {
         guard url.pathExtension == "app", FileManager.default.fileExists(atPath: path) else { return nil }
         var name = FileManager.default.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
-        return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path), bundleID: Bundle(url: url)?.bundleIdentifier)
+        let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
+        return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path),
+                       bundleID: Bundle(url: url)?.bundleIdentifier,
+                       added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast)
     }
 
     static func scan() -> [AppInfo] {
