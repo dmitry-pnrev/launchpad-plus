@@ -143,9 +143,35 @@ final class LauncherController {
         }
     }
 
+    private weak var attachedSettings: NSWindow?
+
+    func presentSettings(_ window: NSWindow) {
+        NSApp.activate()
+        if isVisible && window.parent !== panel {
+            // Keep the settings above the elevated launcher, on its display.
+            if !window.isVisible {
+                window.setFrameOrigin(NSPoint(x: panel.frame.midX - window.frame.width / 2,
+                                              y: panel.frame.midY - window.frame.height / 2))
+            }
+            window.level = panel.level
+            panel.addChildWindow(window, ordered: .above)
+            attachedSettings = window
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func detachSettings() {
+        guard let window = attachedSettings else { return }
+        if window.parent === panel { panel.removeChildWindow(window) }
+        window.level = .normal
+        attachedSettings = nil
+        if isVisible && NSApp.isActive { panel.makeKey() }
+    }
+
     func hide() {
         guard panel.isVisible, !hiding else { return }
         hiding = true
+        detachSettings()
         stopPagingFrames()
         removeMonitors()
         store.tabDraft = nil

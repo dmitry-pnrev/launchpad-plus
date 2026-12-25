@@ -3,7 +3,7 @@ import SwiftUI
 import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = LaunchpadStore()
     private(set) lazy var launcher = LauncherController(store: store)
     private lazy var hotKey = HotKey { [weak self] in self?.launcher.toggle() }
@@ -86,10 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Windows & menu
 
     @objc func showSettings() {
-        launcher.hide()
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
                                   styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.delegate = self
             window.title = "Настройки Launchpad"
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
@@ -97,8 +97,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
             settingsWindow = window
         }
-        NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if let settingsWindow { launcher.presentSettings(settingsWindow) }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        launcher.detachSettings()
     }
 
     @objc func showLauncher() { launcher.show() }
