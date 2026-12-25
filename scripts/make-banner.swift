@@ -1,5 +1,6 @@
 import AppKit
 
+let russian = CommandLine.arguments.last == "ru"
 let size = NSSize(width: 1600, height: 470)
 let bounds = NSRect(origin: .zero, size: size)
 let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1600, pixelsHigh: 470,
@@ -33,8 +34,8 @@ func label(_ title: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: NSFon
         .font: NSFont.systemFont(ofSize: size, weight: weight), .kern: spacing, .foregroundColor: ink
     ])
 }
-label("LAUNCHER  /  macOS 26+", x:486,y:335,size:25,weight:.semibold,ink:color(0.44,0.93,0.96),spacing:4)
+label(russian ? "ЛАУНЧЕР  /  macOS 26+" : "LAUNCHER  /  macOS 26+", x:486,y:335,size:25,weight:.semibold,ink:color(0.44,0.93,0.96),spacing:4)
 label("Launchpad Plus",x:478,y:185,size:118,weight:.bold,ink:.white,spacing:-4)
-label("Tabs, folders and fast bilingual search",x:486,y:119,size:40,weight:.regular,ink:color(0.81,0.88,1),spacing:0)
+label(russian ? "Вкладки, папки и быстрый поиск на двух языках" : "Tabs, folders and fast bilingual search",x:486,y:119,size:40,weight:.regular,ink:color(0.81,0.88,1),spacing:0)
 NSGraphicsContext.restoreGraphicsState()
-try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "docs/banner.png"))
+try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: russian ? "docs/ru/banner.png" : "docs/banner.png"))
