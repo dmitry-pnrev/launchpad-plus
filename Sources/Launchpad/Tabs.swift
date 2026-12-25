@@ -21,6 +21,12 @@ struct TabBar: View {
 
     var body: some View {
         VStack(spacing: 5) {
+            Text("Вкладки")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(height: 17)
+                .padding(.top, 4)
+                .accessibilityAddTraits(.isHeader)
             ScrollViewReader { reader in
                 ScrollView(.vertical) {
                     VStack(spacing: 3) {

@@ -106,7 +106,7 @@ struct LaunchpadView: View {
                 if !store.selecting && !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
                     TabBar(store: store)
                         .frame(width: layout.sidebar - 18,
-                               height: min(geo.size.height * 0.65, CGFloat(76 + 33 * store.tabs.count)))
+                               height: min(geo.size.height * 0.65, CGFloat(102 + 33 * store.tabs.count)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .padding(.leading, 9)
                         .opacity(store.isShown ? 1 : 0)
