@@ -50,6 +50,8 @@ final class LaunchpadStore {
 
     func restore(_ app: AppInfo) {
         guard hiddenApps.remove(app.id) != nil else { return }
+        skipAutoSort.insert(app.id)
+        defer { skipAutoSort.remove(app.id) }
         selection = 0
         reload()
     }
@@ -191,6 +193,7 @@ final class LaunchpadStore {
             saveTabs()
         } else {
             allEntries = updated
+            remember([path], folder: target.name)
             saveMain()
         }
         if activeTab?.id == tabID {
@@ -285,7 +288,8 @@ final class LaunchpadStore {
 
     private func snapshot() -> LauncherSnapshot {
         LauncherSnapshot(version: 1, layout: allEntries, tabs: tabs, hidden: hiddenApps.sorted(),
-                         added: addedApps, usage: usage, settings: BackupSettings(.shared))
+                         added: addedApps, usage: usage, settings: BackupSettings(.shared),
+                         choices: sortingChoices, automaticSorting: sortNewApps)
     }
 
     private func observeBackupSettings() {
@@ -357,6 +361,9 @@ final class LaunchpadStore {
             tabs = saved.tabs
             hiddenApps = Set(saved.hidden)
             addedApps = saved.added
+            sortingChoices = saved.choices ?? [:]
+            sortNewApps = saved.automaticSorting ?? false
+            persistChoices()
             usage = saved.usage
             UserDefaults.standard.set(statistics, forKey: "appUsage")
             saved.settings.apply(to: .shared)
@@ -400,6 +407,10 @@ final class LaunchpadStore {
 
     init(persistsLayout: Bool = true) {
         self.persistsLayout = persistsLayout
+        if persistsLayout {
+            sortingChoices = UserDefaults.standard.dictionary(forKey: "sortingChoices") as? [String: String] ?? [:]
+            sortNewApps = UserDefaults.standard.bool(forKey: "sortNewApps")
+        }
         if persistsLayout, let data = UserDefaults.standard.data(forKey: "appUsage"),
            let saved = try? JSONDecoder().decode([String: AppUsage].self, from: data) {
             usage = saved
@@ -444,7 +455,7 @@ final class LaunchpadStore {
                 MainActor.assumeIsolated {
                     // A newer refresh or a synchronous reload supersedes this one; never reshuffle mid-drag.
                     guard generation == self.refreshGeneration else { return }
-                    guard self.drag == nil else { self.refreshState = .idle; return }
+                    guard self.drag == nil, !self.showingOrganizer else { self.refreshState = .idle; return }
                     self.apply(scanned)
                     if manual {
                         self.refreshState = .completed
@@ -487,7 +498,7 @@ final class LaunchpadStore {
             if includeNew {
                 let newApps = scanned.filter { !placed.contains($0.id) }
                     .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                reconciled += newApps.map { .app($0.id) }
+                placeNewApps(newApps, in: &reconciled)
             }
             return reconciled
         }
@@ -549,10 +560,13 @@ final class LaunchpadStore {
 
     func hide(_ app: AppInfo) {
         hiddenApps.insert(app.id)
-        reload()
+        if openFolder?.apps == [app.id] { closeFolder() }
+        apply(apps.values.filter { $0.id != app.id })
     }
 
     func unhideAll() {
+        skipAutoSort = hiddenApps
+        defer { skipAutoSort = [] }
         hiddenApps = []
         reload()
     }
@@ -662,6 +676,8 @@ final class LaunchpadStore {
         var updated = entries.filter { !marked.contains($0.id) }
         updated.insert(.folder(folder), at: first)
         undoSnapshot = entries
+        undoChoices = sortingChoices
+        if activeTab == nil { remember(paths, folder: folder.name) }
         undoMessage = selectingFolders == true ? "Папки объединены" : "Папка создана"
         entries = updated
         undoResult = entries
@@ -703,13 +719,20 @@ final class LaunchpadStore {
             folder.apps.append(path)
             entries[targetIndex] = .folder(folder)
         }
+        if activeTab == nil, let destination = entries[targetIndex].folder {
+            remember(destination.apps, folder: destination.name)
+        }
         entries.remove(at: fromIndex)
         save()
     }
 
     func updateFolder(_ id: UUID, _ change: (inout Folder) -> Void) {
         guard let i = entries.firstIndex(where: { $0.folder?.id == id }), var folder = entries[i].folder else { return }
+        let previousName = folder.name
         change(&folder)
+        if activeTab == nil, previousName != folder.name, !folder.name.isEmpty {
+            remember(folder.apps, folder: folder.name)
+        }
         if folder.apps.isEmpty && openFolderID != id {
             entries.remove(at: i) // an empty folder disappears once it's closed
         } else {
@@ -728,6 +751,7 @@ final class LaunchpadStore {
     /// Pulls an app out of a folder and places it right after the folder.
     func removeFromFolder(_ folderID: UUID, app: String) {
         guard let i = entries.firstIndex(where: { $0.folder?.id == folderID }) else { return }
+        if activeTab == nil { remember([app], folder: "") }
         entries.insert(.app(app), at: i + 1)
         updateFolder(folderID) { $0.apps.removeAll { $0 == app } }
     }
@@ -745,6 +769,7 @@ final class LaunchpadStore {
         let folder = Folder(id: UUID(), name: "Новая папка", apps: app.map { [$0] } ?? [])
         if let app, let i = index(of: app) {
             entries[i] = .folder(folder)
+            if activeTab == nil { remember([app], folder: folder.name) }
         } else {
             frozenGrid = entries
             let end = min(entries.count, (currentPage + 1) * perPage - 1)
@@ -767,6 +792,58 @@ final class LaunchpadStore {
         }
     }
 
+    // Overrides apply only to "All". Custom tabs have independent layouts.
+    private(set) var sortingChoices: [String: String] = [:]
+    var sortNewApps = false {
+        didSet {
+            guard persistsLayout else { return }
+            UserDefaults.standard.set(sortNewApps, forKey: "sortNewApps")
+            scheduleBackup()
+        }
+    }
+
+    private func remember(_ paths: [String], folder: String) {
+        for path in paths { sortingChoices[path] = folder }
+        persistChoices()
+    }
+
+    private func persistChoices() {
+        guard persistsLayout else { return }
+        UserDefaults.standard.set(sortingChoices, forKey: "sortingChoices")
+        scheduleBackup()
+    }
+
+    func organizationDraft(keep: Bool) -> OrganizationDraft {
+        OrganizationDraft(apps: keep ? looseApps : Array(apps.values), preferences: sortingChoices,
+                          existing: keep ? entries.compactMap(\.folder) : [])
+    }
+
+    private func placeNewApps(_ newApps: [AppInfo], in grid: inout [LayoutEntry]) {
+        var backedUp = false
+        for app in newApps {
+            guard sortNewApps, !allEntries.isEmpty, !showingOrganizer, openFolderID == nil,
+                  !skipAutoSort.contains(app.id),
+                  let name = sortingChoices[app.id] ?? Organizer.confidentCategory(app), !name.isEmpty else {
+                grid.append(.app(app.id))
+                continue
+            }
+            if !backedUp {
+                guard !persistsLayout || backupNow() else { grid.append(.app(app.id)); continue }
+                backedUp = true
+            }
+            if let i = grid.firstIndex(where: { $0.folder?.name.localizedCaseInsensitiveCompare(name) == .orderedSame }),
+               var folder = grid[i].folder {
+                folder.apps.append(app.id)
+                grid[i] = .folder(folder)
+            } else {
+                grid.append(.folder(Folder(id: UUID(), name: name, apps: [app.id])))
+            }
+        }
+    }
+
+    @ObservationIgnored private var skipAutoSort = Set<String>()
+    private var undoChoices: [String: String]?
+
     // MARK: Organize assistant
 
     private(set) var undoMessage = "Приложения распределены по папкам"
@@ -775,7 +852,16 @@ final class LaunchpadStore {
     var undoEntries: [LayoutEntry]? { undoResult == entries ? undoSnapshot : nil }
 
     /// Replaces the layout with the given folders, then every remaining app alphabetically.
-    func applyOrganization(_ plan: [Folder], keepExistingFolders: Bool) {
+    func applyOrganization(_ draft: OrganizationDraft, keepExistingFolders: Bool) -> Bool {
+        guard activeTab == nil, !persistsLayout || backupNow(force: true) else { return false }
+        var plan = draft.folders.filter { !$0.apps.isEmpty }
+        for i in plan.indices {
+            plan[i].name = plan[i].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            plan[i].apps.removeAll { apps[$0] == nil }
+        }
+        undoChoices = sortingChoices
+        sortingChoices.merge(draft.edits) { _, new in new }
+        persistChoices()
         undoMessage = "Приложения распределены по папкам"
         undoSnapshot = entries
         var folders: [Folder] = keepExistingFolders ? entries.compactMap(\.folder) : []
@@ -797,21 +883,24 @@ final class LaunchpadStore {
         undoResult = entries
         currentPage = 0
         save()
+        return true
     }
 
     func undoOrganization() {
         guard let previous = undoEntries else { return }
         entries = previous
+        if let undoChoices { sortingChoices = undoChoices; persistChoices() }
         clearUndo()
         currentPage = min(currentPage, pageCount - 1)
         reload()
         save()
     }
 
-    func clearUndo() { undoSnapshot = nil; undoResult = nil }
+    func clearUndo() { undoSnapshot = nil; undoResult = nil; undoChoices = nil }
 
     func ungroup(_ folderID: UUID) {
         guard let i = entries.firstIndex(where: { $0.folder?.id == folderID }), let folder = entries[i].folder else { return }
+        if activeTab == nil { remember(folder.apps, folder: "") }
         entries.replaceSubrange(i...i, with: folder.apps.map { .app($0) })
         if openFolderID == folderID { openFolderID = nil }
         save()

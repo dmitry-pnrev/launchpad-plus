@@ -1,128 +1,138 @@
 import SwiftUI
 
-/// The "Organize Apps" assistant: proposes category folders, lets you trim them, then applies.
 struct OrganizeOverlay: View {
     let store: LaunchpadStore
     @State private var keepExisting = true
-    @State private var plan: [Folder] = []
-    @State private var excluded: Set<UUID> = []
+    @State private var draft = OrganizationDraft()
+    @State private var selected: UUID?
+    @State private var error: String?
+    @State private var target = ""
+
+    private var current: Folder? { draft.folders.first { $0.id == selected } }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.2)
-                .contentShape(Rectangle())
-                .onTapGesture { close() }
-
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Image(systemName: "wand.and.sparkles")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Разложить по папкам")
-                            .font(.system(size: 22, weight: .semibold))
-                        Text("Приложения будут сгруппированы по назначению. Это действие можно отменить.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
+            Color.black.opacity(0.25).onTapGesture { close() }
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Разложить по папкам").font(.title.bold())
                 Toggle("Сохранить существующие папки", isOn: $keepExisting)
-                    .toggleStyle(.switch)
-                    .onChange(of: keepExisting) { _, _ in rebuild() }
-
-                if plan.isEmpty {
-                    Text("Все приложения уже распределены по папкам.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach($plan, id: \.id) { $folder in
-                                PlanRow(store: store, folder: $folder, included: Binding(
-                                    get: { !excluded.contains(folder.id) },
-                                    set: { if $0 { excluded.remove(folder.id) } else { excluded.insert(folder.id) } }
-                                ))
+                    .toggleStyle(.switch).onChange(of: keepExisting) { _, _ in rebuild() }
+                Text("Перетащите приложения между папками. При смене режима предложения будут рассчитаны заново.")
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    VStack {
+                        destination(nil, "Без папки", draft.loose.count)
+                        ScrollView {
+                            VStack(spacing: 3) {
+                                ForEach(draft.folders, id: \.id) { folder in
+                                    destination(folder.id, folder.name, folder.apps.count)
+                                }
                             }
                         }
-                    }
-                    .scrollIndicators(.never)
-                    .frame(maxHeight: 420)
-                }
-
+                        Button("＋ Новая папка") {
+                            let folder = Folder(id: UUID(), name: "Новая папка", apps: [])
+                            draft.folders.append(folder)
+                            selected = folder.id
+                        }
+                    }.frame(width: 235)
+                    Divider()
+                    VStack(alignment: .leading) {
+                        if let folder = current {
+                            TextField("Название папки", text: Binding(get: {
+                                draft.folders.first { $0.id == folder.id }?.name ?? ""
+                            }, set: { value in
+                                if let i = draft.folders.firstIndex(where: { $0.id == folder.id }) {
+                                    draft.folders[i].name = value
+                                }
+                            })).font(.headline)
+                            HStack {
+                                Menu("Объединить с…") {
+                                    ForEach(draft.folders.filter { $0.id != folder.id }, id: \.id) { other in
+                                        Button(other.name) { merge(folder, into: other.id) }
+                                    }
+                                }.disabled(draft.folders.count < 2)
+                                Button("Исключить папку") { merge(folder, into: nil) }
+                            }
+                        } else {
+                            Text("Останутся без папки").font(.headline)
+                        }
+                        ScrollView {
+                            LazyVStack {
+                                ForEach(current?.apps ?? draft.loose, id: \.self) { path in
+                                    appRow(path)
+                                }
+                            }
+                        }
+                    }.frame(maxWidth: .infinity)
+                }.frame(maxHeight: 390)
+                if let error { Text(error).foregroundStyle(.orange) }
                 HStack {
-                    let count = plan.filter { !excluded.contains($0.id) }.count
-                    Text("Папок: \(count)")
-                        .foregroundStyle(.secondary)
+                    Text("Без папки — \(draft.loose.count)").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Отмена") { close() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Разложить") { apply() }
-                        .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.glassProminent)
-                        .disabled(count == 0)
+                    Button("Отмена") { close() }.keyboardShortcut(.cancelAction)
+                    Button("Разложить") {
+                        if store.applyOrganization(draft, keepExistingFolders: keepExisting) { close() }
+                        else { error = store.backupError ?? "Не удалось применить сортировку" }
+                    }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
+                        .disabled((draft.folders.allSatisfy { $0.apps.isEmpty } && draft.edits.isEmpty)
+                            || draft.folders.contains { !$0.apps.isEmpty && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 600)
-            .padding(.horizontal, 24)
-            .launchpadGlass(.regular, in: .rect(cornerRadius: 32))
-            .environment(\.colorScheme, .dark)
+            .padding(26).frame(maxWidth: 810)
+            .launchpadGlass(.regular, in: .rect(cornerRadius: 30))
+            .environment(\.colorScheme, .dark).padding(20)
+        }.onAppear(perform: rebuild)
+    }
+
+    private func destination(_ id: UUID?, _ name: String, _ count: Int) -> some View {
+        let key = id?.uuidString ?? "loose"
+        return Button { selected = id } label: {
+            HStack {
+                Image(systemName: id == nil ? "square.grid.2x2" : "folder")
+                Text(name).lineLimit(1)
+                Spacer()
+                Text(String(count)).foregroundStyle(.secondary)
+            }.padding(8).background(.white.opacity(target == key ? 0.32 : selected == id ? 0.16 : 0),
+                                    in: RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .dropDestination(for: String.self) { paths, _ in
+            draft.move(paths, to: id)
+            return true
+        } isTargeted: { over in
+            if over { target = key } else if target == key { target = "" }
         }
-        .onAppear(perform: rebuild)
+    }
+
+    private func appRow(_ path: String) -> some View {
+        HStack {
+            Image(nsImage: IconCache.shared.icon(for: path)).resizable().frame(width: 32, height: 32)
+            Text(store.apps[path]?.name ?? path).lineLimit(1)
+            Spacer()
+            if selected == nil && draft.uncertain.contains(path) {
+                Text("Проверить").font(.caption).foregroundStyle(.secondary)
+            }
+            Menu {
+                if selected != nil { Button("Без папки") { draft.move([path], to: nil) } }
+                ForEach(draft.folders.filter { $0.id != selected }, id: \.id) { folder in
+                    Button(folder.name) { draft.move([path], to: folder.id) }
+                }
+            } label: { Image(systemName: "arrow.right") }.fixedSize().help("Переместить")
+        }.padding(.horizontal, 4).contentShape(Rectangle()).draggable(path)
+    }
+
+    private func merge(_ folder: Folder, into id: UUID?) {
+        draft.move(folder.apps, to: id)
+        draft.folders.removeAll { $0.id == folder.id }
+        selected = id
     }
 
     private func rebuild() {
-        let candidates = keepExisting ? store.looseApps : Array(store.apps.values)
-        plan = Organizer.plan(for: candidates)
-        excluded = []
+        draft = store.organizationDraft(keep: keepExisting)
+        selected = draft.folders.first?.id
+        error = nil
     }
 
-    private func apply() {
-        let chosen = plan.filter { !excluded.contains($0.id) }
-        withAnimation(.spring(duration: 0.45, bounce: 0.12)) {
-            store.applyOrganization(chosen, keepExistingFolders: keepExisting)
-            store.showingOrganizer = false
-        }
-    }
-
-    private func close() {
-        withAnimation(.spring(duration: 0.3)) { store.showingOrganizer = false }
-    }
-}
-
-private struct PlanRow: View {
-    let store: LaunchpadStore
-    @Binding var folder: Folder
-    @Binding var included: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Toggle("", isOn: $included)
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-            TextField("Название папки", text: $folder.name)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 120)
-            HStack(spacing: -6) {
-                ForEach(folder.apps.prefix(10), id: \.self) { path in
-                    Image(nsImage: IconCache.shared.icon(for: path))
-                        .resizable()
-                        .frame(width: 28, height: 28)
-                        .help(store.apps[path]?.name ?? "")
-                }
-            }
-            Spacer(minLength: 0)
-            Text("\(folder.apps.count)")
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.white.opacity(included ? 0.08 : 0.02), in: .rect(cornerRadius: 12))
-        .opacity(included ? 1 : 0.5)
-    }
+    private func close() { withAnimation(.spring(duration: 0.3)) { store.showingOrganizer = false } }
 }
 
 /// Lets you pick apps to put into a folder.

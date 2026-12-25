@@ -44,6 +44,8 @@ struct LauncherSnapshot: Codable {
     let added: [String]
     let usage: [String: AppUsage]
     let settings: BackupSettings
+    let choices: [String: String]?
+    let automaticSorting: Bool?
 
     func validate() throws {
         guard version == 1, (4...12).contains(settings.columns), (3...8).contains(settings.rows),

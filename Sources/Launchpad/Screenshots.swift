@@ -48,7 +48,7 @@ enum Screenshots {
     private static func showcase(_ store: LaunchpadStore, slots: Int) -> [LayoutEntry] {
         let all = Array(store.apps.values)
         let plan = Organizer.plan(for: all)
-        let folderNames = ["Разработка", "Творчество", "Работа", "Общение"]
+        let folderNames = ["Разработка", "Дизайн", "Документы и офис", "Общение"]
         let folders = folderNames.compactMap { name in plan.first { $0.name == name } }
         let inFolders = Set(folders.flatMap(\.apps))
         // Skip helpers and installers that nobody would put on a first page.

@@ -43,6 +43,12 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Сортировка") {
+                Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps)
+                Text("Только во вкладке «Все». Если категория неясна, значок останется на сетке.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Резервные копии") {
                 HStack {
                     if let error = store.backupError {

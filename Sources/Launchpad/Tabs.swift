@@ -20,10 +20,10 @@ struct TabBar: View {
     let store: LaunchpadStore
 
     var body: some View {
-        HStack(spacing: 5) {
+        VStack(spacing: 5) {
             ScrollViewReader { reader in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 3) {
+                ScrollView(.vertical) {
+                    VStack(spacing: 3) {
                         tabButton("Все", id: nil).id("all")
                         ForEach(store.tabs) { tab in
                             tabButton(tab.name, id: tab.id)
@@ -35,27 +35,29 @@ struct TabBar: View {
                     }
                 }
                 .scrollIndicators(.hidden)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: CGFloat(33 * (store.tabs.count + 1)))
                 .onChange(of: store.activeTab?.id, initial: true) { _, id in
                     reader.scrollTo(id?.uuidString ?? "all", anchor: .center)
                 }
             }
-            if let tab = store.activeTab {
-                icon("pencil", "Изменить вкладку") { store.editTab(tab) }
+            HStack {
+                if let tab = store.activeTab {
+                    icon("pencil", "Изменить вкладку") { store.editTab(tab) }
+                }
+                icon("plus", "Создать вкладку") { store.editTab(nil) }
             }
-            icon("plus", "Создать вкладку") { store.editTab(nil) }
         }
         .onHover { store.overTabBar = $0 }
         .onDisappear { store.overTabBar = false }
         .padding(4)
-        .launchpadGlass(.regular, in: .capsule)
+        .launchpadGlass(.regular, in: .rect(cornerRadius: 19))
     }
 
     private func tabButton(_ name: String, id: UUID?) -> some View {
         Button { store.switchTab(id) } label: {
             Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.horizontal, 12).frame(maxWidth: 145).frame(height: 30)
+                .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 30)
                 .background(.white.opacity(id == store.activeTab?.id ? 0.25 : 0), in: Capsule())
                 .contentShape(Capsule())
         }.buttonStyle(.plain).foregroundStyle(.white).help(name)

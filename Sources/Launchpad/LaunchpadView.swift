@@ -38,13 +38,13 @@ struct LaunchpadView: View {
                     if store.selecting {
                         SelectionControls(store: store)
                             .padding(.top, layout.topInset)
-                            .frame(height: layout.topInset + 84, alignment: .bottom)
+                            .frame(height: layout.topInset + 98, alignment: .bottom)
                     } else {
                         SearchField(text: $store.query, focused: $searchFocused, focusRequest: store.searchFocusRequest)
                             .padding(.top, layout.topInset)
                             .frame(height: layout.topInset + 44, alignment: .bottom)
 
-                        OrderBar(store: store).frame(height: 40)
+                        OrderBar(store: store).frame(height: 40).padding(.top, 14)
 
                     }
 
@@ -103,9 +103,10 @@ struct LaunchpadView: View {
 
                 if !store.selecting && !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
                     TabBar(store: store)
-                        .frame(width: min(CGFloat(100 + 125 * store.tabs.count), max(180, geo.size.width / 2 - 180)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(.leading, 28).padding(.top, layout.topInset + 3)
+                        .frame(width: max(66, min(162, geo.size.width * 0.12 - 18)),
+                               height: min(geo.size.height * 0.65, CGFloat(76 + 33 * store.tabs.count)))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .padding(.leading, 9)
                         .opacity(store.isShown ? 1 : 0)
                 }
 
@@ -377,10 +378,11 @@ struct SearchResults: View {
                                     AppMenu(store: store, app: app, folderID: nil)
                                 }
                             }
+                            .modifier(HideControl(store: store, app: app, size: layout.iconSize))
                     }
                 }
                 .frame(width: layout.gridSize.width)
-                .padding(.top, 30)
+                .padding(.top, 16)
             }
             .scrollIndicators(.never)
         }
@@ -399,7 +401,7 @@ struct PagedGrid: View {
             .offset(x: -CGFloat(store.currentPage) * width + store.swipeOffset)
             .frame(width: width, alignment: .leading)
             .clipped()
-            .padding(.top, 30)
+            .padding(.top, 16)
     }
 }
 
@@ -511,6 +513,7 @@ struct EntryCell: View {
                 }
                 if !store.selecting { Divider(); menu }
             }
+            .modifier(HideControl(store: store, app: store.apps[entry.id], size: layout.iconSize))
     }
 
     @ViewBuilder
@@ -584,7 +587,6 @@ struct AppMenu: View {
                 store.commitTab(name: tab.name, paths: tab.paths.subtracting([app.id]), id: tab.id)
             }
         }
-        Button("Скрыть в Launchpad") { withAnimation(.spring(duration: 0.3)) { store.hide(app) } }
         if !store.showingList && folderID == nil && store.index(of: app.id) != nil {
             Button("Создать папку с «\(app.name)»") {
                 withAnimation(.spring(duration: 0.35)) { store.createFolder(with: app.id) }
@@ -830,6 +832,7 @@ struct FolderOverlay: View {
                                     .arrangeGesture(store, id: path, source: .folder(folder.id), iconSize: size) { store.launch(app) }
                                     .reportsFrame(LaunchpadStore.frameKey(path, inFolder: true), to: store)
                                     .contextMenu { AppMenu(store: store, app: app, folderID: folder.id) }
+                                    .modifier(HideControl(store: store, app: app, size: size))
                             }
                         }
                     }
@@ -925,5 +928,33 @@ struct LandingSlot: View {
             .offset(y: -(7 + iconSize * 0.155 * 1.25) / 2)
             .transition(.opacity)
             .allowsHitTesting(false)
+    }
+}
+
+private struct HideControl: ViewModifier {
+    let store: LaunchpadStore
+    let app: AppInfo?
+    let size: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if let app, hovering, !store.showHidden, !store.selecting, store.drag == nil {
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) { store.hide(app) }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.78))
+                        .frame(width: 24, height: 24).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Скрыть в Launchpad")
+                .accessibilityLabel("Скрыть «\(app.name)»")
+                .offset(x: size * 0.38, y: -size * 0.38 - 12)
+            }
+        }
+        .onHover { hovering = $0 }
     }
 }

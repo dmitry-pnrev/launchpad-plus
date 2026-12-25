@@ -13,7 +13,7 @@ enum Organizer {
                        "android studio", "intellij", "pycharm", "webstorm", "jetbrains", "sublime", "nova", "idle",
                        "python", "markchart", "testflight", "tableplus", "sequel", "dbeaver", "proxyman", "charles", "console", "script editor",
                        "developer", "reality composer", "sf symbols"]),
-        ("Творчество", ["adobe", "photoshop", "lightroom", "illustrator", "premiere", "after effects", "acrobat", "creative cloud",
+        ("Дизайн", ["adobe", "photoshop", "lightroom", "illustrator", "premiere", "after effects", "acrobat", "creative cloud",
                       "figma", "sketch", "blender", "affinity", "pixelmator", "canva", "procreate", "final cut", "motion",
                       "compressor", "davinci", "capcut", "logic pro", "garageband", "mainstage", "artcraft", "lightcraft", "cinema",
                       "addictive keys", "ilok", "heavyocity", "native instruments", "kontakt"]),
@@ -40,7 +40,7 @@ enum Organizer {
 
     private static let categories: [String: String] = [
         "developer-tools": "Разработка",
-        "graphics-design": "Творчество", "photography": "Творчество", "video": "Творчество",
+        "graphics-design": "Дизайн", "photography": "Фото и изображения", "video": "Видеомонтаж",
         "music": "Мультимедиа", "entertainment": "Мультимедиа", "books": "Мультимедиа", "news": "Мультимедиа",
         "social-networking": "Общение",
         "productivity": "Работа", "business": "Работа",
@@ -53,9 +53,56 @@ enum Organizer {
         "shopping": "Образ жизни",
     ]
 
+    // Exact names and identifiers outrank broad App Store categories.
+    private static let catalog: [String: String] = {
+        let groups: [String: [String]] = [
+            "ИИ": ["ChatGPT", "Claude", "Gemini", "Perplexity", "Ollama", "LM Studio", "superwhisper", "vibe", "com.openai.codex", "com.anthropic.claudefordesktop"],
+            "Маркетинг и реклама": ["Direct Commander", "Директ Коммандер", "Scrutiny", "Integrity Plus", "Screaming Frog SEO Spider", "Google Ads Editor", "ru.yandex.name"],
+            "Дизайн": ["Figma", "RightFont", "FontBase", "Open Design", "Sketch", "Canva", "Blender", "Compositor", "com.figma.desktop"],
+            "Видеомонтаж": ["CapCut", "VN", "Edits", "iShowU Studio 2", "Final Cut Pro", "DaVinci Resolve", "iMovie", "Permute 3", "com.lemon.lvoverseas"],
+            "Создание музыки": ["Logic Pro", "GarageBand", "EZkeys 2", "XO", "Ableton Live", "MainStage", "Kontakt", "com.apple.logic10"],
+            "Фото и изображения": ["PhotoCraft", "ExifCleaner", "Upscayl", "XnConvert", "Image Converter", "RAW Converter Ultimate", "mu-dng-converter", "iMazing Converter", "ImaginePlus", "Photos", "Image Capture", "Photo Booth", "Image Playground"],
+            "Заметки и планирование": ["Obsidian", "Anytype", "Xmind", "AppFlowy", "Tot", "iA Writer", "Notepad - Text Editor", "Sticky Notepad", "Stickies", "Notes", "Calendar", "Reminders", "Freeform", "Journal", "Notion", "Microsoft OneNote"],
+            "Документы и офис": ["Pages", "Numbers", "Keynote", "PDFgear", "Microsoft Excel", "Microsoft Word", "Microsoft PowerPoint", "TextEdit", "Preview", "Переводчик"],
+            "Облачные хранилища": ["OneDrive", "Яндекс Диск", "Yandex.Disk.2", "Dropbox", "Google Drive", "Rclone UI", "ru.yandex.desktop.disk2"],
+            "VPN и безопасность": ["WireGuard", "AmneziaVPN", "Streisand", "Happ", "G2FA", "Planet VPN", "Bitwarden", "1Password", "Passwords", "Keychain Access", "Госключ"],
+            "Удалённый доступ": ["AnyDesk", "RuDesktop", "Screen Sharing", "TeamViewer", "iPhone Mirroring", "Windows App"],
+            "Браузеры": ["Yandex", "Яндекс Браузер", "BitBrowser Global", "DICloak", "Dolphin Anty", "ru.yandex.desktop.yandex-browser"],
+            "Игры": ["GOG Galaxy", "GameHub", "Albion-Online", "CrossOver", "com.gog.galaxy"],
+            "Мультимедиа": ["mpv", "io.mpv", "FBReader", "MediaHuman Audio Converter", "QuickTime Player", "VoiceMemos"],
+            "Финансы": ["Tonkeeper", "Wealthfolio", "Debit & Credit", "Stocks"],
+            "Загрузки": ["Free Download Manager", "qBittorrent", "FileZilla", "MDownloader", "Transmission"],
+            "Драйверы и оборудование": ["M-Audio Oxygen Pro 25 Preset Editor", "MOTU M Series System Extension", "Oxygen Pro 25 Firmware Updater v1.0.0", "Audio MIDI Setup", "Audio Plugin Uninstaller", "ActivationManager3"],
+            "Системные": ["System Settings", "Activity Monitor", "System Information", "Disk Utility", "Time Machine", "Print Center", "Migration Assistant", "App Store", "Directory Utility", "Font Book", "Screenshot", "Bluetooth File Exchange", "VoiceOver Utility", "Feedback Assistant", "Automator", "Shortcuts", "Mission Control"],
+            "Разработка": ["CotEditor", "Swift Playground", "Xcode", "Visual Studio Code", "PyCharm", "Antigravity", "GitHub Desktop"],
+            "Общение": ["TenChat", "Сетка", "Contacts", "Telegram Lite", "WhatsApp", "Telegram"],
+            "Утилиты": ["DevCleaner", "Sideloadly", "Launchie", "iMazing", "rustyfiles", "Launchpad"]
+        ]
+        return Dictionary(uniqueKeysWithValues: groups.flatMap { category, names in names.map { ($0.lowercased(), category) } })
+    }()
+
+    static func confidentCategory(_ app: AppInfo) -> String? {
+        for key in [app.bundleID ?? "", app.originalName, app.name] {
+            if let result = catalog[key.lowercased()] { return result }
+        }
+        let name = app.originalName.lowercased()
+        for (prefix, category) in [("adobe premiere", "Видеомонтаж"), ("adobe after effects", "Видеомонтаж"),
+            ("adobe photoshop", "Фото и изображения"), ("adobe lightroom", "Фото и изображения"),
+            ("adobe acrobat", "Документы и офис"), ("adobe illustrator", "Дизайн"), ("adobe indesign", "Дизайн")] {
+            if name.hasPrefix(prefix) { return category }
+        }
+        let publisher = app.bundleID?.lowercased() ?? ""
+        for (prefix, category) in [("com.jetbrains.", "Разработка"), ("com.native-instruments.", "Создание музыки"),
+                                   ("com.motu.", "Драйверы и оборудование"), ("com.toontrack.", "Создание музыки")] {
+            if publisher.hasPrefix(prefix) { return category }
+        }
+        return nil
+    }
+
     static func folderName(for app: AppInfo) -> String {
+        if let category = confidentCategory(app) { return category }
         // Match both "QuickTime" as written and camel-split ("ClaudeCodeMonitor" → "claude code monitor").
-        let plain = words(app.originalName, splitCamelCase: false), split = words(app.originalName, splitCamelCase: true)
+        let plain = words(app.originalName, splitCamelCase: false), split = words(app.originalName, splitCamelCase: true) + words(app.name, splitCamelCase: false)
         let names = [plain.joined(separator: " "), split.joined(separator: " ")]
         let nameWords = Set(plain + split)
         // The app's name is the strongest signal; its bundle ID is a fallback (web apps share their browser's ID).
@@ -103,5 +150,60 @@ enum Organizer {
                        apps: apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.id))
             }
             .sorted { $0.name < $1.name }
+    }
+}
+
+/// Only edited choices override future suggestions. An empty value means "leave loose".
+struct OrganizationDraft {
+    var folders: [Folder] = []
+    var loose: [String] = []
+    private var original: [String: String] = [:]
+    private(set) var uncertain = Set<String>()
+
+    init(apps: [AppInfo] = [], preferences: [String: String] = [:], existing: [Folder] = []) {
+        let sorted = apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let groups = Dictionary(grouping: sorted) { app -> String in
+            if let choice = preferences[app.id] { return choice }
+            let name = Organizer.folderName(for: app)
+            if name == Organizer.other {
+                uncertain.insert(app.id)
+                return ""
+            }
+            return name
+        }
+        for name in groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+            let paths = groups[name]!.map(\.id)
+            let known = existing.contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            if name.isEmpty {
+                loose += paths
+            } else if paths.count == 1 && !known && preferences[paths[0]] == nil {
+                loose += paths
+                uncertain.formUnion(paths)
+            } else {
+                folders.append(Folder(id: UUID(), name: name, apps: paths))
+            }
+        }
+        original = assignments
+    }
+
+    var assignments: [String: String] {
+        var result = Dictionary(uniqueKeysWithValues: loose.map { ($0, "") })
+        for folder in folders {
+            for path in folder.apps { result[path] = folder.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return result
+    }
+
+    var edits: [String: String] { assignments.filter { original[$0.key] != $0.value } }
+
+    mutating func move(_ paths: [String], to id: UUID?) {
+        guard id == nil || folders.contains(where: { $0.id == id }) else { return }
+        var unique = Set<String>()
+        let allowed = assignments
+        let valid = paths.filter { allowed[$0] != nil && unique.insert($0).inserted }
+        loose.removeAll { unique.contains($0) }
+        for i in folders.indices { folders[i].apps.removeAll { unique.contains($0) } }
+        if let i = folders.firstIndex(where: { $0.id == id }) { folders[i].apps += valid }
+        else { loose += valid }
     }
 }
