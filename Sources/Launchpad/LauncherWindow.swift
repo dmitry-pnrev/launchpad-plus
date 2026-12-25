@@ -292,12 +292,15 @@ final class LauncherController {
     private var pagingLink: CADisplayLink?
     private var pagingUntil: CFTimeInterval = 0
     private var desiredOffset: CGFloat?
-    private var lastFrameTime: CFTimeInterval = 0
+    // Retarget the same spring throughout a gesture so a new scroll inherits
+    // the current motion. Critical damping keeps the page from bouncing back.
+    private let trackingMotion = Animation.spring(response: 0.15, dampingFraction: 1, blendDuration: 0.06)
+    private let glideMotion = Animation.spring(response: 0.52, dampingFraction: 1, blendDuration: 0.10)
 
     // Coalesce pointer samples at the display cadence. Keep the high refresh request
     // alive for the settling animation only, never while the launcher is idle.
     private func requestPagingFrames() {
-        pagingUntil = CACurrentMediaTime() + 0.45
+        pagingUntil = CACurrentMediaTime() + 0.85
         guard pagingLink == nil else { return }
         let link = panel.displayLink(target: self, selector: #selector(pagingFrame(_:)))
         let fps = Float(max(1, panel.screen?.maximumFramesPerSecond ?? 60))
@@ -309,23 +312,15 @@ final class LauncherController {
     @objc private func pagingFrame(_ link: CADisplayLink) {
         let now = link.targetTimestamp
         if let goal = desiredOffset {
-            let dt = lastFrameTime == 0 ? link.duration : now - lastFrameTime
-            let gap = goal - store.swipeOffset
-            if abs(gap) < 0.25 {
-                store.swipeOffset = goal
-                desiredOffset = nil
-            } else {
-                store.swipeOffset += gap * (1 - exp(-max(0, dt) / 0.012))
-            }
+            desiredOffset = nil
+            withAnimation(trackingMotion) { store.swipeOffset = goal }
         }
-        lastFrameTime = now
         if now >= pagingUntil { stopPagingFrames() }
     }
 
     private func stopPagingFrames() {
         pagingLink?.invalidate()
         pagingLink = nil
-        lastFrameTime = 0
         desiredOffset = nil
     }
 
@@ -376,7 +371,7 @@ final class LauncherController {
                     target += projected < 0 ? 1 : -1
                 }
                 requestPagingFrames()
-                withAnimation(.smooth(duration: 0.31)) {
+                withAnimation(glideMotion) {
                     store.goToPage(target)
                     store.swipeOffset = 0
                 }
@@ -396,7 +391,11 @@ final class LauncherController {
         lastWheelPage = now
         lastWheelDirection = direction
         requestPagingFrames()
-        withAnimation(.smooth(duration: 0.30)) { store.goToPage(target) }
+        desiredOffset = nil
+        withAnimation(glideMotion) {
+            store.goToPage(target)
+            store.swipeOffset = 0
+        }
         return true
     }
 }
