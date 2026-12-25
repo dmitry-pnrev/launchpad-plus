@@ -328,10 +328,14 @@ final class LaunchpadStore {
     }
 
     @ObservationIgnored private var refreshGeneration = 0
+    enum RefreshState { case idle, scanning, completed }
+    private(set) var refreshState: RefreshState = .idle
 
     /// Rescans off the main thread so opening the launcher never waits on the disk; the saved layout shows
     /// immediately and any newly installed or removed apps appear a moment later.
-    func refreshInBackground() {
+    func refreshInBackground(manual: Bool = false) {
+        if manual && refreshState == .scanning { return }
+        refreshState = manual ? .scanning : .idle
         refreshGeneration += 1
         let generation = refreshGeneration
         let added = addedApps, hidden = hiddenApps
@@ -340,8 +344,17 @@ final class LaunchpadStore {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     // A newer refresh or a synchronous reload supersedes this one; never reshuffle mid-drag.
-                    guard generation == self.refreshGeneration, self.drag == nil else { return }
+                    guard generation == self.refreshGeneration else { return }
+                    guard self.drag == nil else { self.refreshState = .idle; return }
                     self.apply(scanned)
+                    if manual {
+                        self.refreshState = .completed
+                        let completed = self.refreshGeneration
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                            guard self.refreshGeneration == completed else { return }
+                            self.refreshState = .idle
+                        }
+                    }
                     IconCache.shared.prewarm(scanned.map(\.id))
                 }
             }
@@ -355,6 +368,7 @@ final class LaunchpadStore {
     }
 
     private func apply(_ scanned: [AppInfo]) {
+        refreshState = .idle
         if showHidden { refreshHidden() }
         refreshGeneration += 1 // results of any in-flight background scan are now stale
         apps = Dictionary(scanned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

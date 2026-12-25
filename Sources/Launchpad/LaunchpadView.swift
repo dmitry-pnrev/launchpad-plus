@@ -114,6 +114,18 @@ struct LaunchpadView: View {
                 }
 
                 HStack(spacing: 12) {
+                    CircleButton(symbol: store.refreshState == .completed ? "checkmark" : "arrow.clockwise",
+                                 help: "Обновить список приложений") {
+                        store.refreshInBackground(manual: true)
+                    }
+                    .accessibilityLabel("Обновить список приложений")
+                    .opacity(store.refreshState == .scanning ? 0.15 : 1)
+                    .disabled(store.refreshState == .scanning)
+                    .overlay {
+                        if store.refreshState == .scanning {
+                            ProgressView().controlSize(.small).allowsHitTesting(false)
+                        }
+                    }
                     if !store.showingList {
                         CircleButton(symbol: "checkmark.circle", help: "Выбрать приложения или папки (⌘ + клик)") {
                             store.beginSelection()
