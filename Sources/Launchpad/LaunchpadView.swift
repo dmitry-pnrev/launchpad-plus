@@ -54,10 +54,11 @@ struct LaunchpadView: View {
                                 Button("Выбрать приложения") { store.editTab(tab) }.buttonStyle(.glass)
                                     .frame(maxWidth: .infinity)
                             } else {
-                                PagedGrid(store: store, layout: layout, width: geo.size.width)
+                                PagedGrid(store: store, layout: layout)
                             }
                         } else {
                             SearchResults(store: store, layout: layout)
+                                .padding(.leading, layout.sidebar).padding(.trailing, 18)
                                 .id(store.showHidden ? "hidden" : store.order.rawValue)
                         }
                     }
@@ -103,7 +104,7 @@ struct LaunchpadView: View {
 
                 if !store.selecting && !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
                     TabBar(store: store)
-                        .frame(width: max(66, min(162, geo.size.width * 0.12 - 18)),
+                        .frame(width: layout.sidebar - 18,
                                height: min(geo.size.height * 0.65, CGFloat(76 + 33 * store.tabs.count)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .padding(.leading, 9)
@@ -114,7 +115,7 @@ struct LaunchpadView: View {
                     TabEditor(store: store, draft: draft).id(draft.id).zIndex(8)
                 }
 
-                HStack(spacing: 12) {
+                HStack(spacing: geo.size.width < 960 ? 4 : 12) {
                     CircleButton(symbol: store.refreshState == .completed ? "checkmark" : "arrow.clockwise",
                                  help: "Обновить список приложений") {
                         store.refreshInBackground(manual: true)
@@ -148,7 +149,8 @@ struct LaunchpadView: View {
                 }
                 // Top-right, centered on the search bar's row (field is 34pt tall at the bottom of a 44pt band).
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(.trailing, 28)
+                .scaleEffect(geo.size.width < 840 ? 0.8 : 1, anchor: .topTrailing)
+                .padding(.trailing, geo.size.width < 960 ? 10 : 28)
                 .padding(.top, layout.topInset + 44 - 14 - 20)
                 .allowsHitTesting(!store.selecting)
                 .opacity(store.isShown && !store.selecting && store.openFolderID == nil && !store.showingOrganizer ? 1 : 0)
@@ -196,6 +198,7 @@ struct GridLayout {
     let rows: Int
     let iconSize: CGFloat
     let cell: CGSize
+    let sidebar: CGFloat
     let gridSize: CGSize
     let topInset: CGFloat
     let bottomInset: CGFloat
@@ -208,20 +211,23 @@ struct GridLayout {
         let area = Self.gridArea(size: size, insets: insets)
         topInset = area.top
         bottomInset = area.bottom
+        sidebar = Self.rail(size.width)
         gridSize = area.size
         cell = CGSize(width: area.size.width / CGFloat(columns), height: area.size.height / CGFloat(rows))
         // Big displays get bigger icons rather than a denser grid.
         let screenScale = min(max(area.size.height / 730, 1), 1.4)
-        iconSize = max(32, min(maxIconSize * screenScale, cell.width * 0.66, cell.height * 0.6))
+        iconSize = max(32, min(maxIconSize * screenScale * 1.25, cell.width * 0.79, (cell.height - 34) / 1.03))
     }
+
+    private static func rail(_ width: CGFloat) -> CGFloat { max(124, min(166, width * 0.103)) }
 
     /// The space the icon grid gets after the search bar, page dots and screen edges.
     private static func gridArea(size: CGSize, insets: EdgeInsets) -> (size: CGSize, top: CGFloat, bottom: CGFloat) {
         let top = insets.top + max(28, size.height * 0.045)
         let bottom = insets.bottom + 56
-        let sidePadding = min(size.width * 0.12, 240)
+        let sidePadding = rail(size.width) + 18
         let height = size.height - top - 44 - 40 - bottom - 30
-        return (CGSize(width: max(200, size.width - sidePadding * 2), height: max(150, height)), top, bottom)
+        return (CGSize(width: max(200, size.width - sidePadding), height: max(150, height)), top, bottom)
     }
 
     /// Columns and rows for a screen: the Settings values, or a fit to the screen when "Fit grid to screen" is on.
@@ -230,7 +236,7 @@ struct GridLayout {
         guard prefs.autoGrid else { return (prefs.columns, prefs.rows) }
         let area = gridArea(size: size, insets: insets)
         // Aim for roughly the classic 7 x 5 Launchpad; small screens drop columns/rows, big ones add a little.
-        let columns = Int((area.size.width / 165).rounded())
+        let columns = Int((area.size.width / 185).rounded())
         let rows = Int((area.size.height / 150).rounded())
         return (min(max(columns, 4), 8), min(max(rows, 3), 6))
     }
@@ -394,18 +400,90 @@ struct SearchResults: View {
 struct PagedGrid: View {
     let store: LaunchpadStore
     let layout: GridLayout
-    let width: CGFloat
 
     var body: some View {
-        PageStrip(store: store, layout: layout, width: width)
-            .offset(x: -CGFloat(store.currentPage) * width + store.swipeOffset)
-            .frame(width: width, alignment: .leading)
-            .clipped()
+        LayerGrid(store: store, layout: layout, count: store.pageCount)
+            .frame(width: layout.gridSize.width, height: layout.gridSize.height)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(launchpadSpace)) } action: { frame in
-                store.gridViewport = CGRect(x: frame.midX - layout.gridSize.width / 2, y: frame.minY,
-                                            width: layout.gridSize.width, height: layout.gridSize.height)
+                store.gridViewport = frame
             }
+            .padding(.leading, layout.sidebar).padding(.trailing, 18)
             .padding(.top, 16)
+    }
+}
+
+private struct LayerGrid: NSViewRepresentable {
+    let store: LaunchpadStore
+    let layout: GridLayout
+    let count: Int
+
+    func makeNSView(context: Context) -> GridClip {
+        GridClip(store: store, layout: layout)
+    }
+
+    func updateNSView(_ view: GridClip, context: Context) {
+        view.configure(layout, count: count)
+    }
+}
+
+// The AppKit clip owns the viewport. The entire strip, including live glass
+// and labels, moves in one layer transaction without rebuilding SwiftUI cells.
+final class GridClip: NSView {
+    private let host: NSHostingView<AnyView>
+    private weak var store: LaunchpadStore?
+    private var dimensions: [CGFloat] = []
+    private var stride: CGFloat = 1
+    private var base: CGFloat = 0
+
+    init(store: LaunchpadStore, layout: GridLayout) {
+        self.store = store
+        host = NSHostingView(rootView: AnyView(EmptyView()))
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = true
+        layer?.masksToBounds = true
+        host.sizingOptions = []
+        host.wantsLayer = true
+        addSubview(host)
+        store.gridClip = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(_ layout: GridLayout, count: Int) {
+        guard let store else { return }
+        let size = layout.gridSize
+        let key = [size.width, size.height, layout.iconSize, layout.cell.width, layout.cell.height, CGFloat(count)]
+        guard key != dimensions else { return }
+        dimensions = key
+        stride = size.width
+        host.rootView = AnyView(PageStrip(store: store, layout: layout, width: stride)
+            .coordinateSpace(.named(launchpadSpace))
+            .environment(\.colorScheme, .dark))
+        host.setFrameSize(NSSize(width: stride * CGFloat(count), height: size.height))
+        move(to: store.currentPage, offset: store.swipeOffset)
+    }
+
+    // AppKit hit-testing uses view frames. Commit the visual translation before
+    // a press so the icon under the pointer receives it even during deceleration.
+    func syncHitTesting() {
+        guard let store else { return }
+        let x = -CGFloat(store.currentPage) * stride + store.swipeOffset
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        base = x
+        host.layer?.transform = CATransform3DIdentity
+        host.setFrameOrigin(NSPoint(x: x, y: 0))
+        CATransaction.commit()
+    }
+
+    func move(to page: Int, offset: CGFloat) {
+        let x = -CGFloat(page) * stride + offset
+        if offset == 0 { syncHitTesting(); return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        host.layer?.transform = CATransform3DMakeTranslation(x - base, 0, 0)
+        CATransaction.commit()
     }
 }
 
@@ -629,7 +707,7 @@ struct AppCell: View {
                     .matched(matchID, in: morph)
                     .scaleEffect(mergeTarget ? 0.7 : (hovering ? 1.05 : 1))
             }
-            .frame(width: iconSize * 1.15, height: iconSize * 1.15)
+            .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(app.name)
                 .font(.system(size: min(13, max(11, iconSize * 0.15)), weight: .regular))
                 .foregroundStyle(.white)
@@ -735,7 +813,7 @@ struct FolderCell: View {
                 }
             }
             .scaleEffect(highlighted ? 1.15 : (hovering ? 1.05 : 1))
-            .frame(width: iconSize * 1.15, height: iconSize * 1.15)
+            .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(folder.name)
                 .font(.system(size: min(13, max(11, iconSize * 0.15)), weight: .regular))
                 .foregroundStyle(.white)
@@ -876,7 +954,7 @@ struct PageDots: View {
                     .frame(width: 7, height: 7)
                     .contentShape(Rectangle().inset(by: -6))
                     .onTapGesture {
-                        withAnimation(.snappy(duration: 0.32)) { store.goToPage(page) }
+                        store.navigate(to: page)
                     }
             }
         }

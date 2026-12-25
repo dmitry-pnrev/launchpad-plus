@@ -248,8 +248,12 @@ extension View {
                 .onChanged { value in
                     guard !store.selecting else { return }
                     guard store.drag != nil || hypot(value.translation.width, value.translation.height) >= threshold else { return }
-                    store.beginDrag(id, source: source, at: value.startLocation, iconSize: iconSize)
-                    store.updateDrag(to: value.location)
+                    let origin = source == .grid ? store.gridFrame(for: 0)?.origin ?? .zero : .zero
+                    func screenPoint(_ p: CGPoint) -> CGPoint {
+                        CGPoint(x: p.x + origin.x, y: p.y + origin.y)
+                    }
+                    store.beginDrag(id, source: source, at: screenPoint(value.startLocation), iconSize: iconSize)
+                    store.updateDrag(to: screenPoint(value.location))
                 }
                 .onEnded { value in
                     if let drag = store.drag, !store.pointer.settling {

@@ -225,8 +225,13 @@ final class LaunchpadStore {
     var selection = 0
     /// Bumped when typing starts while the search field isn't focused; the view focuses it in response.
     var searchFocusRequest = 0
-    var currentPage = 0
-    var swipeOffset: CGFloat = 0
+    @ObservationIgnored weak var gridClip: GridClip?
+    var currentPage = 0 {
+        didSet { gridClip?.move(to: currentPage, offset: swipeOffset) }
+    }
+    @ObservationIgnored var swipeOffset: CGFloat = 0 {
+        didSet { gridClip?.move(to: currentPage, offset: swipeOffset) }
+    }
     // Keep the grid stable while edits are saved to the live layout.
     private var frozenGrid: [LayoutEntry]?
     var openFolderID: UUID? {
@@ -247,7 +252,7 @@ final class LaunchpadStore {
     // All pages share the same stationary viewport; only the strip inside it moves.
     @ObservationIgnored var gridViewport: CGRect?
     func gridFrame(for page: Int) -> CGRect? {
-        gridViewport?.offsetBy(dx: CGFloat(page - currentPage) * viewportWidth + swipeOffset, dy: 0)
+        gridViewport?.offsetBy(dx: CGFloat(page - currentPage) * (gridViewport?.width ?? viewportWidth) + swipeOffset, dy: 0)
     }
     @ObservationIgnored var folderPanelFrame: CGRect = .zero
     @ObservationIgnored var viewportWidth: CGFloat = 1440
@@ -631,6 +636,11 @@ final class LaunchpadStore {
     func showInFinder(_ app: AppInfo) {
         NSWorkspace.shared.activateFileViewerSelecting([app.url])
         dismiss?()
+    }
+
+    @ObservationIgnored var animatePage: ((Int) -> Void)?
+    func navigate(to page: Int) {
+        if let animatePage { animatePage(page) } else { goToPage(page) }
     }
 
     func goToPage(_ page: Int) {

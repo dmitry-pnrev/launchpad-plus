@@ -8,6 +8,9 @@ final class LauncherPanel: NSPanel {
     private var selectingClick = false
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown {
+            store?.gridClip?.syncHitTesting()
+        }
         if event.type == .leftMouseDown {
             selectingClick = false
             if event.modifierFlags.contains(.command), let store, store.isShown,
@@ -67,6 +70,7 @@ final class LauncherController {
 
         panel.contentView = Self.blurredHost(LaunchpadView(store: store))
 
+        store.animatePage = { [weak self] page in self?.settle(on: page) }
         store.dismiss = { [weak self] in self?.hide() }
         store.chooseApps = { [weak self] in self?.chooseApps() }
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
@@ -223,7 +227,7 @@ final class LauncherController {
             case kVK_Return, kVK_ANSI_KeypadEnter: store.groupMarked()
             case kVK_LeftArrow, kVK_RightArrow:
                 guard !(panel.firstResponder is NSText) else { return false }
-                store.goToPage(store.currentPage + (Int(event.keyCode) == kVK_LeftArrow ? -1 : 1))
+                store.navigate(to: store.currentPage + (Int(event.keyCode) == kVK_LeftArrow ? -1 : 1))
             default: return false
             }
             return true
@@ -242,10 +246,10 @@ final class LauncherController {
             else { hide() }
             return true
         case kVK_LeftArrow where !searching && store.openFolderID == nil && !store.editingFolderName:
-            withAnimation(.snappy(duration: 0.32)) { store.goToPage(store.currentPage - 1) }
+            settle(on: store.currentPage - 1)
             return true
         case kVK_RightArrow where !searching && store.openFolderID == nil && !store.editingFolderName:
-            withAnimation(.snappy(duration: 0.32)) { store.goToPage(store.currentPage + 1) }
+            settle(on: store.currentPage + 1)
             return true
         case kVK_LeftArrow where searching: return moveSelection(-1)
         case kVK_RightArrow where searching: return moveSelection(1)
@@ -291,13 +295,23 @@ final class LauncherController {
 
     private var pagingLink: CADisplayLink?
     private var pagingUntil: CFTimeInterval = 0
-    private var desiredOffset: CGFloat?
-    // Retarget the same spring throughout a gesture so a new scroll inherits
-    // the current motion. Critical damping keeps the page from bouncing back.
-    private let trackingMotion = Animation.spring(response: 0.15, dampingFraction: 1, blendDuration: 0.06)
-    private let glideMotion = Animation.spring(response: 0.52, dampingFraction: 1, blendDuration: 0.10)
+    private var lastFrame: CFTimeInterval = 0
+    private var settling = false
+    private var wheelDeadline: CFTimeInterval?
+    private var gestureOrigin: CGFloat = 0
 
-    // Coalesce pointer samples at the display cadence. Keep the high refresh request
+    private func settle(on page: Int) {
+        let width = store.gridViewport?.width ?? panel.frame.width
+        let previous = store.currentPage
+        let offset = store.swipeOffset
+        store.goToPage(page)
+        store.swipeOffset = offset + CGFloat(store.currentPage - previous) * width
+        settling = true
+        wheelDeadline = nil
+        requestPagingFrames()
+    }
+
+    // Edge settling runs at the display cadence. Keep the high refresh request
     // alive for the settling animation only, never while the launcher is idle.
     private func requestPagingFrames() {
         pagingUntil = CACurrentMediaTime() + 0.85
@@ -311,21 +325,34 @@ final class LauncherController {
 
     @objc private func pagingFrame(_ link: CADisplayLink) {
         let now = link.targetTimestamp
-        if let goal = desiredOffset {
-            desiredOffset = nil
-            withAnimation(trackingMotion) { store.swipeOffset = goal }
+        let dt = lastFrame == 0 ? link.duration : now - lastFrame
+        lastFrame = now
+        if let deadline = wheelDeadline, now >= deadline {
+            let width = max(1, store.gridViewport?.width ?? panel.frame.width)
+            let pages = store.swipeOffset / width
+            let step = abs(pages) >= 0.15 && abs(pages) < 0.5 ? (pages > 0 ? 1 : -1) : Int(pages.rounded())
+            settle(on: store.currentPage - step)
         }
-        if now >= pagingUntil { stopPagingFrames() }
+        if settling {
+            // Exponential decay in seconds keeps the same feel at 60 and 120 Hz.
+            let next = store.swipeOffset * exp(-min(max(dt, 0), 0.05) * 19)
+            if abs(next) < 0.45 {
+                store.swipeOffset = 0
+                settling = false
+            } else { store.swipeOffset = next }
+        }
+        if now >= pagingUntil && !settling && wheelDeadline == nil { stopPagingFrames() }
     }
 
     private func stopPagingFrames() {
         pagingLink?.invalidate()
         pagingLink = nil
-        desiredOffset = nil
+        settling = false
+        wheelDeadline = nil
+        lastFrame = 0
     }
 
     private func resetSwipe() {
-        desiredOffset = nil
         swipeAccum = 0
         swipeVelocity = 0
         swipeAxisHorizontal = nil
@@ -335,15 +362,36 @@ final class LauncherController {
     private func handleScroll(_ event: NSEvent) -> Bool {
         guard store.tabDraft == nil, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else {
             resetSwipe()
+            stopPagingFrames()
             if store.swipeOffset != 0 { store.swipeOffset = 0 }
             return false
         }
         // Finish a gesture even if the pointer has crossed onto the tabs.
         guard !store.overTabBar || swipeAxisHorizontal != nil else { return false }
         guard event.momentumPhase.isEmpty else { return true }
-        let width = max(1, panel.frame.width)
+        let width = max(1, store.gridViewport?.width ?? panel.frame.width)
+        func bounded(_ x: CGFloat) -> CGFloat {
+            let lower = -CGFloat(store.pageCount - 1 - store.currentPage) * width
+            let upper = CGFloat(store.currentPage) * width
+            let limit = min(upper, max(lower, x))
+            let excess = x - limit
+            return limit + excess * 0.35 / (1 + abs(excess) / (width * 0.35))
+        }
+        if event.hasPreciseScrollingDeltas && event.phase.isEmpty {
+            let x = event.scrollingDeltaX, y = event.scrollingDeltaY
+            settling = false
+            store.swipeOffset = bounded(store.swipeOffset + (abs(x) > abs(y) ? x : y))
+            wheelDeadline = CACurrentMediaTime() + 0.12
+            requestPagingFrames()
+            return true
+        }
         if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
-            if event.phase == .began { resetSwipe() }
+            if event.phase == .began {
+                resetSwipe()
+                gestureOrigin = store.swipeOffset
+                settling = false
+                wheelDeadline = nil
+            }
             if event.phase == .began || event.phase == .changed {
                 let x = event.scrollingDeltaX, y = event.scrollingDeltaY
                 if swipeAxisHorizontal == nil, max(abs(x), abs(y)) > 0.1 {
@@ -356,11 +404,9 @@ final class LauncherController {
                     swipeVelocity = 0.6 * swipeVelocity + 0.4 * delta / max(dt, 0.004)
                 } else { swipeVelocity = 0 }
                 lastSample = event.timestamp
-                swipeAccum = min(width, max(-width, swipeAccum + delta))
-                let atEdge = (store.currentPage == 0 && swipeAccum > 0)
-                    || (store.currentPage == store.pageCount - 1 && swipeAccum < 0)
+                swipeAccum += delta
                 requestPagingFrames()
-                desiredOffset = atEdge ? swipeAccum * 0.3 / (1 + abs(swipeAccum) / width) : swipeAccum
+                store.swipeOffset = bounded(gestureOrigin + swipeAccum)
             } else if event.phase == .ended || event.phase == .cancelled {
                 // A short, quick flick can turn a page. A pause or cancellation removes momentum.
                 let velocity = event.timestamp - lastSample < 0.08 ? swipeVelocity : 0
@@ -370,11 +416,10 @@ final class LauncherController {
                    projected * swipeAccum > 0 {
                     target += projected < 0 ? 1 : -1
                 }
-                requestPagingFrames()
-                withAnimation(glideMotion) {
-                    store.goToPage(target)
-                    store.swipeOffset = 0
+                if event.phase == .ended && abs(store.swipeOffset) > width * 1.5 {
+                    target = store.currentPage - Int((store.swipeOffset / width).rounded())
                 }
+                settle(on: target)
                 resetSwipe()
             }
             return true
@@ -390,12 +435,7 @@ final class LauncherController {
         guard (0..<store.pageCount).contains(target) else { lastWheelDirection = 0; return true }
         lastWheelPage = now
         lastWheelDirection = direction
-        requestPagingFrames()
-        desiredOffset = nil
-        withAnimation(glideMotion) {
-            store.goToPage(target)
-            store.swipeOffset = 0
-        }
+        settle(on: target)
         return true
     }
 }

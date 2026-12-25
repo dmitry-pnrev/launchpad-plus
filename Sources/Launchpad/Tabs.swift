@@ -57,7 +57,7 @@ struct TabBar: View {
         Button { store.switchTab(id) } label: {
             Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 30)
+                .padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 30)
                 .background(.white.opacity(id == store.activeTab?.id ? 0.25 : 0), in: Capsule())
                 .contentShape(Capsule())
         }.buttonStyle(.plain).foregroundStyle(.white).help(name)
