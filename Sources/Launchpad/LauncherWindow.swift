@@ -16,7 +16,7 @@ final class LauncherPanel: NSPanel {
                 let location = contentView.convert(event.locationInWindow, from: nil)
                 let point = CGPoint(x: location.x, y: contentView.isFlipped ? location.y : contentView.bounds.height - location.y)
                 if let entry = store.page(store.currentPage).first(where: {
-                    store.cellFrames[LaunchpadStore.frameKey($0.id, inFolder: false)]?.contains(point) == true
+                    store.cellFrame($0.id, inFolder: false)?.contains(point) == true
                 }) {
                     selectingClick = true
                     store.mark(entry)
@@ -41,7 +41,10 @@ final class LauncherController {
     private var monitors: [Any] = []
     private var swipeAccum: CGFloat = 0
     private var swipeAxisHorizontal: Bool?
-    private var lastWheelPage = Date.distantPast
+    private var lastWheelPage: TimeInterval = 0
+    private var lastWheelDirection = 0
+    private var swipeVelocity: CGFloat = 0
+    private var lastSample: TimeInterval = 0
     private var hiding = false
     private var optionJiggle = false
 
@@ -116,6 +119,8 @@ final class LauncherController {
         store.openFolderID = nil
         store.showingOrganizer = false
         store.clearUndo()
+        resetSwipe()
+        lastWheelDirection = 0
         store.swipeOffset = 0
         store.refreshInBackground()
 
@@ -283,42 +288,70 @@ final class LauncherController {
         return true
     }
 
+    private func resetSwipe() {
+        swipeAccum = 0
+        swipeVelocity = 0
+        swipeAxisHorizontal = nil
+        lastSample = 0
+    }
+
     private func handleScroll(_ event: NSEvent) -> Bool {
-        guard store.tabDraft == nil, !store.overTabBar, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else { return false }
-        let width = panel.frame.width
-        if event.hasPreciseScrollingDeltas {
-            // Trackpad: follow the fingers, then snap to a page.
-            if event.phase == .began { swipeAccum = 0; swipeAxisHorizontal = nil }
+        guard store.tabDraft == nil, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else {
+            resetSwipe()
+            if store.swipeOffset != 0 { store.swipeOffset = 0 }
+            return false
+        }
+        // Finish a gesture even if the pointer has crossed onto the tabs.
+        guard !store.overTabBar || swipeAxisHorizontal != nil else { return false }
+        guard event.momentumPhase.isEmpty else { return true }
+        let width = max(1, panel.frame.width)
+        if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
+            if event.phase == .began { resetSwipe() }
             if event.phase == .began || event.phase == .changed {
-                // Lock to one axis for the whole swipe, so a slightly diagonal swipe doesn't mix in the other
-                // direction and flip pages the wrong way.
-                if swipeAxisHorizontal == nil, max(abs(event.scrollingDeltaX), abs(event.scrollingDeltaY)) > 1 {
-                    swipeAxisHorizontal = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
+                let x = event.scrollingDeltaX, y = event.scrollingDeltaY
+                if swipeAxisHorizontal == nil, max(abs(x), abs(y)) > 0.1 {
+                    swipeAxisHorizontal = abs(x) >= abs(y)
                 }
                 guard let horizontal = swipeAxisHorizontal else { return true }
-                swipeAccum += horizontal ? event.scrollingDeltaX : event.scrollingDeltaY
-                var offset = swipeAccum
-                let atStart = store.currentPage == 0 && offset > 0
-                let atEnd = store.currentPage == store.pageCount - 1 && offset < 0
-                if atStart || atEnd { offset *= 0.3 } // rubber band
-                store.swipeOffset = offset
+                let delta = horizontal ? x : y
+                let dt = event.timestamp - lastSample
+                if dt > 0 && dt < 0.08 {
+                    swipeVelocity = 0.6 * swipeVelocity + 0.4 * delta / max(dt, 0.004)
+                } else { swipeVelocity = 0 }
+                lastSample = event.timestamp
+                swipeAccum = min(width, max(-width, swipeAccum + delta))
+                let atEdge = (store.currentPage == 0 && swipeAccum > 0)
+                    || (store.currentPage == store.pageCount - 1 && swipeAccum < 0)
+                store.swipeOffset = atEdge ? swipeAccum * 0.3 / (1 + abs(swipeAccum) / width) : swipeAccum
             } else if event.phase == .ended || event.phase == .cancelled {
-                let threshold = width * 0.12
+                // A short, quick flick can turn a page. A pause or cancellation removes momentum.
+                let velocity = event.timestamp - lastSample < 0.08 ? swipeVelocity : 0
+                let projected = swipeAccum + min(width * 0.12, max(-width * 0.12, velocity * 0.09))
                 var target = store.currentPage
-                if swipeAccum < -threshold { target += 1 } else if swipeAccum > threshold { target -= 1 }
-                withAnimation(.snappy(duration: 0.32)) {
+                if event.phase == .ended, abs(swipeAccum) >= 24, abs(projected) >= width * 0.12,
+                   projected * swipeAccum > 0 {
+                    target += projected < 0 ? 1 : -1
+                }
+                withAnimation(.smooth(duration: 0.26)) {
                     store.goToPage(target)
                     store.swipeOffset = 0
                 }
-                swipeAccum = 0
+                resetSwipe()
             }
             return true
         }
-        // Mouse wheel: one notch flips one page.
+
+        // Coalesce bursts from high-resolution wheels, but never block a reversal.
         let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
-        guard abs(delta) > 0.5, Date().timeIntervalSince(lastWheelPage) > 0.35 else { return true }
-        lastWheelPage = Date()
-        withAnimation(.snappy(duration: 0.32)) { store.goToPage(store.currentPage + (delta < 0 ? 1 : -1)) }
+        let direction = delta < 0 ? 1 : -1
+        let now = ProcessInfo.processInfo.systemUptime
+        guard abs(delta) > 0.5,
+              direction != lastWheelDirection || now - lastWheelPage >= 0.095 else { return true }
+        let target = store.currentPage + direction
+        guard (0..<store.pageCount).contains(target) else { lastWheelDirection = 0; return true }
+        lastWheelPage = now
+        lastWheelDirection = direction
+        withAnimation(.smooth(duration: 0.24)) { store.goToPage(target) }
         return true
     }
 }

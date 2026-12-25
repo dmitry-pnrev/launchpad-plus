@@ -503,7 +503,6 @@ struct EntryCell: View {
                 withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
             })
             .arrangeGesture(store, id: entry.id, source: .grid, iconSize: layout.iconSize, activate: open)
-            .reportsFrame(LaunchpadStore.frameKey(entry.id, inFolder: false), to: store)
             .contextMenu {
                 if selectable {
                     Button(checked ? "Снять выделение" : "Выбрать") { store.mark(entry) }

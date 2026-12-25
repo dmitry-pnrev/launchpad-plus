@@ -35,6 +35,20 @@ extension EnvironmentValues {
 extension LaunchpadStore {
     static func frameKey(_ id: String, inFolder: Bool) -> String { (inFolder ? "f:" : "g:") + id }
 
+    // Grid cells are uniform. Resolve a slot only when a click or drag needs it,
+    // instead of observing every icon as the entire strip moves.
+    func cellFrame(_ id: String, inFolder: Bool) -> CGRect? {
+        if inFolder { return cellFrames[Self.frameKey(id, inFolder: true)] }
+        guard let index = index(of: id), let grid = pageGridFrames[index / perPage] else { return nil }
+        return slotRect(in: grid, column: index % gridColumns, row: (index % perPage) / gridColumns)
+    }
+
+    private func slotRect(in grid: CGRect, column: Int, row: Int) -> CGRect {
+        let width = grid.width / CGFloat(gridColumns), height = grid.height / CGFloat(gridRows)
+        return CGRect(x: grid.minX + CGFloat(column) * width, y: grid.minY + CGFloat(row) * height,
+                      width: width, height: height)
+    }
+
     /// Center of the icon inside a cell (the label sits below it).
     static func iconCenter(in frame: CGRect, iconSize: CGFloat) -> CGPoint {
         let labelBlock = 7 + iconSize * 0.155 * 1.25
@@ -44,7 +58,7 @@ extension LaunchpadStore {
     func beginDrag(_ id: String, source: DragState.Source, at start: CGPoint, iconSize: CGFloat) {
         guard drag == nil else { return }
         let inFolder = source != .grid
-        let frame = cellFrames[Self.frameKey(id, inFolder: inFolder)] ?? CGRect(origin: start, size: .zero)
+        let frame = cellFrame(id, inFolder: inFolder) ?? CGRect(origin: start, size: .zero)
         let center = Self.iconCenter(in: frame, iconSize: iconSize)
         folderTargetID = nil
         pointer.location = start
@@ -118,9 +132,9 @@ extension LaunchpadStore {
         stopFollowingMouse()
         guard let current = drag else { return }
         if !current.wasEditing { isEditing = false }
-        var landing = cellFrames[Self.frameKey(current.id, inFolder: current.source != .grid)]
+        var landing = cellFrame(current.id, inFolder: current.source != .grid)
         if current.source == .grid, let target = folderTargetID {
-            landing = cellFrames[Self.frameKey(target, inFolder: false)]
+            landing = cellFrame(target, inFolder: false)
             withAnimation(.snappy(duration: 0.3, extraBounce: 0.08)) { merge(current.id, into: target) }
         }
         folderTargetID = nil
@@ -185,8 +199,7 @@ extension LaunchpadStore {
         let cellWidth = grid.width / CGFloat(gridColumns), cellHeight = grid.height / CGFloat(gridRows)
         let column = min(max(Int((point.x - grid.minX) / cellWidth), 0), gridColumns - 1)
         let row = min(max(Int((point.y - grid.minY) / cellHeight), 0), gridRows - 1)
-        let rect = CGRect(x: grid.minX + CGFloat(column) * cellWidth, y: grid.minY + CGFloat(row) * cellHeight,
-                          width: cellWidth, height: cellHeight)
+        let rect = slotRect(in: grid, column: column, row: row)
         return (currentPage * perPage + row * gridColumns + column, rect)
     }
 
