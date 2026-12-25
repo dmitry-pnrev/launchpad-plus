@@ -87,7 +87,9 @@ struct TabEditor: View {
     var body: some View {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let valid = store.validTabName(title, except: draft.tab?.id)
-        let apps = store.apps.values.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let excluded = store.unavailablePaths(for: draft.tab?.id)
+        let apps = store.apps.values
+            .filter { !excluded.contains($0.id) && (filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         ZStack {
             Color.black.opacity(0.36).onTapGesture { store.tabDraft = nil }

@@ -134,8 +134,9 @@ struct AddAppsPicker: View {
 
     var body: some View {
         let inFolder = Set(store.openFolder?.apps ?? [])
+        let excluded = store.activeTab.map { store.unavailablePaths(for: $0.id) } ?? []
         let candidates = store.apps.values
-            .filter { !inFolder.contains($0.id) }
+            .filter { !inFolder.contains($0.id) && !excluded.contains($0.id) }
             .filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 

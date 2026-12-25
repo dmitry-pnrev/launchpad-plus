@@ -461,11 +461,22 @@ struct AppMenu: View {
     var body: some View {
         Button("Open") { store.launch(app) }
         Button("Show in Finder") { store.showInFinder(app) }
-        if !store.tabs.isEmpty {
+        let groups = store.folderGroups(for: app.id)
+        if !groups.isEmpty {
+            Menu("Переместить в папку") {
+                ForEach(groups) { group in
+                    Section(group.name) {
+                        ForEach(group.folders, id: \.id) { folder in
+                            Button(folder.name) { store.moveToFolder(folder.id, app: app.id, in: group.id) }
+                        }
+                    }
+                }
+            }
+        }
+        if !store.tabs.isEmpty && !store.unavailablePaths(for: nil).contains(app.id) {
             Menu("Добавить во вкладку") {
                 ForEach(store.tabs) { tab in
                     Button(tab.name) { store.addToTab(app.id, id: tab.id) }
-                        .disabled(tab.paths.contains(app.id))
                 }
             }
         }

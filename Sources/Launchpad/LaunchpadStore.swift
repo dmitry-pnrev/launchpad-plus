@@ -48,7 +48,7 @@ final class LaunchpadStore {
         if id != nil && index == nil { return }
         var tab = index.map { tabs[$0] } ?? LauncherTab(id: UUID(), name: name, entries: [])
         tab.name = name
-        let available = paths.intersection(apps.keys)
+        let available = paths.intersection(apps.keys).subtracting(unavailablePaths(for: id))
         let additions = available.subtracting(tab.paths).compactMap { apps[$0] }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         tab.entries = tab.entries.compactMap { entry in
@@ -72,9 +72,73 @@ final class LaunchpadStore {
         saveTabs()
     }
 
+    // "All" is an independent layout. Keep legacy duplicates editable in their existing tabs.
+    func unavailablePaths(for tabID: UUID?) -> Set<String> {
+        var occupied = Set<String>()
+        var existing = Set<String>()
+        for tab in tabs {
+            if tab.id == tabID { existing = tab.paths }
+            else { occupied.formUnion(tab.paths) }
+        }
+        return occupied.subtracting(existing)
+    }
+
+    struct FolderGroup: Identifiable {
+        let id: UUID?
+        let name: String
+        let folders: [Folder]
+    }
+
+    func folderGroups(for path: String) -> [FolderGroup] {
+        func destinations(_ layout: [LayoutEntry]) -> [Folder] {
+            layout.compactMap(\.folder).filter { !$0.apps.contains(path) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        let assigned = unavailablePaths(for: nil).contains(path)
+        var groups = [FolderGroup(id: nil, name: "Все", folders: destinations(allEntries))]
+        for tab in tabs where !assigned || tab.paths.contains(path) {
+            groups.append(FolderGroup(id: tab.id, name: tab.name, folders: destinations(tab.entries)))
+        }
+        return groups.filter { !$0.folders.isEmpty }
+    }
+
+    func moveToFolder(_ folderID: UUID, app path: String, in tabID: UUID?) {
+        guard apps[path] != nil else { return }
+        let index = tabs.firstIndex { $0.id == tabID }
+        if tabID != nil && (index == nil || unavailablePaths(for: tabID).contains(path)) { return }
+        let layout = index.map { tabs[$0].entries } ?? allEntries
+        guard let target = layout.compactMap(\.folder).first(where: { $0.id == folderID }),
+              !target.apps.contains(path) else { return }
+
+        // Build and persist the complete move once, including removal of an emptied source.
+        let updated: [LayoutEntry] = layout.compactMap { entry in
+            guard var folder = entry.folder else { return entry.id == path ? nil : entry }
+            if folder.id == folderID { folder.apps.append(path) }
+            else if folder.apps.contains(path) {
+                folder.apps.removeAll { $0 == path }
+                if folder.apps.isEmpty { return nil }
+            }
+            return .folder(folder)
+        }
+        if let index {
+            tabs[index].entries = updated
+            saveTabs()
+        } else {
+            allEntries = updated
+            saveMain()
+        }
+        if activeTab?.id == tabID {
+            if let openFolderID, !updated.contains(where: { $0.folder?.id == openFolderID }) {
+                self.openFolderID = nil
+                editingFolderName = false
+            }
+            currentPage = min(currentPage, pageCount - 1)
+        }
+    }
+
     func addToTab(_ path: String, id: UUID) {
         guard apps[path] != nil, let i = tabs.firstIndex(where: { $0.id == id }),
-              !tabs[i].paths.contains(path) else { return }
+              !unavailablePaths(for: nil).contains(path) else { return }
         tabs[i].entries.append(.app(path))
         saveTabs()
     }
@@ -283,7 +347,8 @@ final class LaunchpadStore {
     @discardableResult
     func addApps(_ urls: [URL]) -> [String] {
         let me = Bundle.main.bundleURL.resolvingSymlinksInPath().path
-        let ids = urls.compactMap { AppScanner.app(at: $0)?.id }.filter { $0 != me }
+        let excluded = activeTab.map { unavailablePaths(for: $0.id) } ?? []
+        let ids = urls.compactMap { AppScanner.app(at: $0)?.id }.filter { $0 != me && !excluded.contains($0) }
         guard !ids.isEmpty else { return [] }
         hiddenApps.subtract(ids)
         let scanned = Set(AppScanner.scan().map(\.id))
@@ -453,12 +518,7 @@ final class LaunchpadStore {
 
     /// Moves an app into a folder, from the grid or from another folder.
     func addToFolder(_ folderID: UUID, app: String) {
-        if let i = index(of: app) {
-            entries.remove(at: i)
-        } else if let other = folderContaining(app), other.id != folderID {
-            updateFolder(other.id) { $0.apps.removeAll { $0 == app } }
-        }
-        updateFolder(folderID) { if !$0.apps.contains(app) { $0.apps.append(app) } }
+        moveToFolder(folderID, app: app, in: activeTab?.id)
     }
 
     /// Apps sitting directly on the grid, i.e. not inside any folder.
