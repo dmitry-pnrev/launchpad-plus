@@ -244,8 +244,11 @@ final class LaunchpadStore {
     // Geometry the drag engine hit-tests against. Not observed: views never read these.
     @ObservationIgnored let pointer = DragPointer()
     @ObservationIgnored var cellFrames: [String: CGRect] = [:]
-    /// Each page's icon grid (columns x rows of slots), for snapping drags to slots.
-    @ObservationIgnored var pageGridFrames: [Int: CGRect] = [:]
+    // All pages share the same stationary viewport; only the strip inside it moves.
+    @ObservationIgnored var gridViewport: CGRect?
+    func gridFrame(for page: Int) -> CGRect? {
+        gridViewport?.offsetBy(dx: CGFloat(page - currentPage) * viewportWidth + swipeOffset, dy: 0)
+    }
     @ObservationIgnored var folderPanelFrame: CGRect = .zero
     @ObservationIgnored var viewportWidth: CGFloat = 1440
     @ObservationIgnored var pendingWork: DispatchWorkItem?

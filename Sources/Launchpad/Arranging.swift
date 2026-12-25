@@ -39,7 +39,7 @@ extension LaunchpadStore {
     // instead of observing every icon as the entire strip moves.
     func cellFrame(_ id: String, inFolder: Bool) -> CGRect? {
         if inFolder { return cellFrames[Self.frameKey(id, inFolder: true)] }
-        guard let index = index(of: id), let grid = pageGridFrames[index / perPage] else { return nil }
+        guard let index = index(of: id), let grid = gridFrame(for: index / perPage) else { return nil }
         return slotRect(in: grid, column: index % gridColumns, row: (index % perPage) / gridColumns)
     }
 
@@ -195,7 +195,7 @@ extension LaunchpadStore {
     /// The grid slot under a point on the current page: its index in `entries` and its rectangle.
     /// Points a little outside the grid clamp to the nearest edge slot.
     private func slot(at point: CGPoint) -> (index: Int, rect: CGRect)? {
-        guard let grid = pageGridFrames[currentPage], grid.insetBy(dx: -48, dy: -48).contains(point) else { return nil }
+        guard let grid = gridFrame(for: currentPage), grid.insetBy(dx: -48, dy: -48).contains(point) else { return nil }
         let cellWidth = grid.width / CGFloat(gridColumns), cellHeight = grid.height / CGFloat(gridRows)
         let column = min(max(Int((point.x - grid.minX) / cellWidth), 0), gridColumns - 1)
         let row = min(max(Int((point.y - grid.minY) / cellHeight), 0), gridRows - 1)

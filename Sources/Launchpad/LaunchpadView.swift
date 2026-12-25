@@ -401,6 +401,10 @@ struct PagedGrid: View {
             .offset(x: -CGFloat(store.currentPage) * width + store.swipeOffset)
             .frame(width: width, alignment: .leading)
             .clipped()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(launchpadSpace)) } action: { frame in
+                store.gridViewport = CGRect(x: frame.midX - layout.gridSize.width / 2, y: frame.minY,
+                                            width: layout.gridSize.width, height: layout.gridSize.height)
+            }
             .padding(.top, 16)
     }
 }
@@ -414,8 +418,9 @@ private struct PageStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(0..<store.pageCount, id: \.self) { page in
-                PageView(store: store, page: page, entries: Array(store.page(page)), layout: layout)
+                PageView(store: store, entries: Array(store.page(page)), layout: layout)
                     .frame(width: width)
+                    .geometryGroup()
             }
         }
     }
@@ -423,7 +428,6 @@ private struct PageStrip: View {
 
 struct PageView: View {
     let store: LaunchpadStore
-    let page: Int
     let entries: [LayoutEntry]
     let layout: GridLayout
 
@@ -442,8 +446,6 @@ struct PageView: View {
                 }
             }
         }
-        // The exact slot grid, so drags can snap to slots (including empty ones).
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(launchpadSpace)) } action: { store.pageGridFrames[page] = $0 }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }

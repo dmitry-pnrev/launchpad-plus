@@ -142,6 +142,7 @@ final class LauncherController {
     func hide() {
         guard panel.isVisible, !hiding else { return }
         hiding = true
+        stopPagingFrames()
         removeMonitors()
         store.tabDraft = nil
         store.cancelDrag()
@@ -288,7 +289,48 @@ final class LauncherController {
         return true
     }
 
+    private var pagingLink: CADisplayLink?
+    private var pagingUntil: CFTimeInterval = 0
+    private var desiredOffset: CGFloat?
+    private var lastFrameTime: CFTimeInterval = 0
+
+    // Coalesce pointer samples at the display cadence. Keep the high refresh request
+    // alive for the settling animation only, never while the launcher is idle.
+    private func requestPagingFrames() {
+        pagingUntil = CACurrentMediaTime() + 0.45
+        guard pagingLink == nil else { return }
+        let link = panel.displayLink(target: self, selector: #selector(pagingFrame(_:)))
+        let fps = Float(max(1, panel.screen?.maximumFramesPerSecond ?? 60))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
+        link.add(to: .main, forMode: .common)
+        pagingLink = link
+    }
+
+    @objc private func pagingFrame(_ link: CADisplayLink) {
+        let now = link.targetTimestamp
+        if let goal = desiredOffset {
+            let dt = lastFrameTime == 0 ? link.duration : now - lastFrameTime
+            let gap = goal - store.swipeOffset
+            if abs(gap) < 0.25 {
+                store.swipeOffset = goal
+                desiredOffset = nil
+            } else {
+                store.swipeOffset += gap * (1 - exp(-max(0, dt) / 0.012))
+            }
+        }
+        lastFrameTime = now
+        if now >= pagingUntil { stopPagingFrames() }
+    }
+
+    private func stopPagingFrames() {
+        pagingLink?.invalidate()
+        pagingLink = nil
+        lastFrameTime = 0
+        desiredOffset = nil
+    }
+
     private func resetSwipe() {
+        desiredOffset = nil
         swipeAccum = 0
         swipeVelocity = 0
         swipeAxisHorizontal = nil
@@ -322,7 +364,8 @@ final class LauncherController {
                 swipeAccum = min(width, max(-width, swipeAccum + delta))
                 let atEdge = (store.currentPage == 0 && swipeAccum > 0)
                     || (store.currentPage == store.pageCount - 1 && swipeAccum < 0)
-                store.swipeOffset = atEdge ? swipeAccum * 0.3 / (1 + abs(swipeAccum) / width) : swipeAccum
+                requestPagingFrames()
+                desiredOffset = atEdge ? swipeAccum * 0.3 / (1 + abs(swipeAccum) / width) : swipeAccum
             } else if event.phase == .ended || event.phase == .cancelled {
                 // A short, quick flick can turn a page. A pause or cancellation removes momentum.
                 let velocity = event.timestamp - lastSample < 0.08 ? swipeVelocity : 0
@@ -332,7 +375,8 @@ final class LauncherController {
                    projected * swipeAccum > 0 {
                     target += projected < 0 ? 1 : -1
                 }
-                withAnimation(.smooth(duration: 0.26)) {
+                requestPagingFrames()
+                withAnimation(.smooth(duration: 0.31)) {
                     store.goToPage(target)
                     store.swipeOffset = 0
                 }
@@ -351,7 +395,8 @@ final class LauncherController {
         guard (0..<store.pageCount).contains(target) else { lastWheelDirection = 0; return true }
         lastWheelPage = now
         lastWheelDirection = direction
-        withAnimation(.smooth(duration: 0.24)) { store.goToPage(target) }
+        requestPagingFrames()
+        withAnimation(.smooth(duration: 0.30)) { store.goToPage(target) }
         return true
     }
 }
