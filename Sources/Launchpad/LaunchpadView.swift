@@ -9,8 +9,8 @@ struct LaunchpadView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let hasFavorites = store.extras.showFavorites && !store.showHidden && !store.favorites.isEmpty
-            let shelfHeight = hasFavorites ? CGFloat(store.extras.favoriteSize) + 22 : 0
+            let showsFavorites = store.extras.showFavorites && !store.showHidden
+            let shelfHeight = showsFavorites ? CGFloat(store.extras.favoriteSize) + 22 : 0
             let available = CGSize(width: geo.size.width, height: geo.size.height - shelfHeight)
             let layout = GridLayout(size: available, insets: store.screenInsets, columns: store.gridColumns,
                                     rows: store.gridRows, maxIconSize: CGFloat(prefs.iconSize))
@@ -67,7 +67,7 @@ struct LaunchpadView: View {
                     }
                     .frame(maxHeight: .infinity)
 
-                    if hasFavorites {
+                    if showsFavorites {
                         FavoritesBar(store: store, width: geo.size.width - 48)
                             .frame(height: shelfHeight)
                             .allowsHitTesting(!store.selecting)

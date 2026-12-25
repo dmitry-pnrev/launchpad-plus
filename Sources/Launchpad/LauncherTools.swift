@@ -157,25 +157,58 @@ struct FavoritesBar: View {
     var body: some View {
         let size = CGFloat(store.extras.favoriteSize)
         let items = store.favorites
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(items) { app in
-                    Button { store.launch(app) } label: {
-                        Image(nsImage: IconCache.shared.icon(for: app.id)).resizable()
-                            .frame(width: size, height: size)
-                            .overlay(alignment: .bottom) {
-                                if store.running.contains(app.id) {
-                                    Circle().fill(.white).frame(width: 4, height: 4).offset(y: 3)
-                                }
-                            }
-                    }.buttonStyle(.plain).help(app.name)
-                    .contextMenu { AppMenu(store: store, app: app, folderID: nil) }
-                    .modifier(FavoriteDrag(store: store, id: app.id))
+        HStack(spacing: 0) {
+            if store.locked {
+                Label("Избранное", systemImage: "star.fill")
+                    .help("Чтобы добавлять приложения, отключите блокировку расположения в настройках.")
+            } else {
+                Menu {
+                    Section("Добавить в избранное") {
+                        ForEach(store.apps.values.filter { !store.extras.favorites.contains($0.id) }
+                            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { app in
+                            Button(app.name) { store.toggleFavorite(app.id) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Label("Избранное", systemImage: "star.fill")
+                        Image(systemName: "plus.circle")
+                    }
+                    .contentShape(Rectangle())
                 }
-            }.padding(.horizontal, 10).padding(.vertical, 7)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Добавить приложение в избранное")
+            }
+            if !items.isEmpty {
+                Divider().frame(height: size * 0.65).padding(.leading, 12)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(items) { app in
+                            Button { store.launch(app) } label: {
+                                Image(nsImage: IconCache.shared.icon(for: app.id)).resizable()
+                                    .frame(width: size, height: size)
+                                    .overlay(alignment: .bottom) {
+                                        if store.running.contains(app.id) {
+                                            Circle().fill(.white).frame(width: 4, height: 4).offset(y: 3)
+                                        }
+                                    }
+                            }.buttonStyle(.plain).help(app.name)
+                            .contextMenu { AppMenu(store: store, app: app, folderID: nil) }
+                            .modifier(FavoriteDrag(store: store, id: app.id))
+                        }
+                    }.padding(.horizontal, 10).padding(.vertical, 7)
+                }
+                .scrollIndicators(.hidden)
+                .frame(width: min(max(0, width - 150), CGFloat(items.count) * (size + 8) + 12), height: size + 14)
+            }
         }
-        .scrollIndicators(.hidden)
-        .frame(width: min(width, CGFloat(items.count) * (size + 8) + 12), height: size + 14)
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(.leading, 14)
+        .padding(.trailing, items.isEmpty ? 14 : 0)
+        .frame(height: items.isEmpty ? 36 : size + 14)
         .launchpadGlass(.regular, in: .rect(cornerRadius: 22))
         .onHover { store.overFavorites = $0 }
         .onDisappear { store.overFavorites = false }
