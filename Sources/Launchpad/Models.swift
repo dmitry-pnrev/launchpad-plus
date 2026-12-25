@@ -76,6 +76,13 @@ struct AppInfo: Identifiable, Hashable {
         queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) || matchesSpokenName($0) }
     }
 
+    func matchesTypo(_ queries: [String], aliases: [String] = []) -> Bool {
+        queries.contains { q in
+            guard q.count >= 4 else { return false }
+            return ([name, originalName] + spokenNames + aliases).contains { TypoSearch.matches(q, $0) }
+        }
+    }
+
     func matchesSpokenName(_ query: String) -> Bool {
         query.count >= 3 && spokenNames.contains { $0.contains(query) }
     }

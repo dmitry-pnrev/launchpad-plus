@@ -35,7 +35,13 @@ struct TabBar: View {
                             tabButton(tab.name, id: tab.id)
                                 .id(tab.id.uuidString)
                                 .contextMenu {
-                                    Button("Изменить вкладку…") { store.editTab(tab) }
+                                    let items = store.scenario(tab)
+                                    Button("Запустить все") { store.startScenario(tab) }
+                                        .disabled(!items.contains { !store.running.contains($0.id) })
+                                    Button("Завершить все…") { store.quitApps(Set(items.map(\.id))) }
+                                        .disabled(!items.contains { store.running.contains($0.id) })
+                                    Divider()
+                                    Button("Изменить вкладку…") { store.editTab(tab) }.disabled(store.locked)
                                 }
                         }
                     }
@@ -46,11 +52,13 @@ struct TabBar: View {
                     reader.scrollTo(id?.uuidString ?? "all", anchor: .center)
                 }
             }
-            HStack {
-                if let tab = store.activeTab {
-                    icon("pencil", "Изменить вкладку") { store.editTab(tab) }
+            if !store.locked {
+                HStack {
+                    if let tab = store.activeTab {
+                        icon("pencil", "Изменить вкладку") { store.editTab(tab) }.disabled(store.locked)
+                    }
+                    icon("plus", "Создать вкладку") { store.editTab(nil) }
                 }
-                icon("plus", "Создать вкладку") { store.editTab(nil) }
             }
         }
         .onHover { store.overTabBar = $0 }
@@ -98,7 +106,7 @@ struct TabEditor: View {
         let excluded = store.unavailablePaths(for: draft.tab?.id)
         let queries = KeyboardLayout.queries(filter)
         let apps = store.apps.values
-            .filter { !excluded.contains($0.id) && $0.matches(queries) }
+            .filter { !excluded.contains($0.id) && store.matches($0, queries: queries) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         ZStack {
             Color.black.opacity(0.36).onTapGesture { store.tabDraft = nil }

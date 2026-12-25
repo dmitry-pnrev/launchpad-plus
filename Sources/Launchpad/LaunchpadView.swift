@@ -9,7 +9,10 @@ struct LaunchpadView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = GridLayout(size: geo.size, insets: store.screenInsets, columns: store.gridColumns,
+            let hasFavorites = store.extras.showFavorites && !store.showHidden && !store.favorites.isEmpty
+            let shelfHeight = hasFavorites ? CGFloat(store.extras.favoriteSize) + 22 : 0
+            let available = CGSize(width: geo.size.width, height: geo.size.height - shelfHeight)
+            let layout = GridLayout(size: available, insets: store.screenInsets, columns: store.gridColumns,
                                     rows: store.gridRows, maxIconSize: CGFloat(prefs.iconSize))
             ZStack {
                 // The window itself is frosted glass over the screen. Tapping empty space closes the launcher.
@@ -23,7 +26,7 @@ struct LaunchpadView: View {
                     }
                     .contextMenu {
                         if store.selecting { Button("Отменить выбор") { store.cancelSelection() } }
-                        else if !store.showingList {
+                        else if !store.showingList && !store.locked {
                             Button("Новая папка") { store.createFolder() }
                             Button("Добавить приложение…") { store.chooseApps?() }
                             if store.activeTab == nil {
@@ -50,7 +53,7 @@ struct LaunchpadView: View {
 
                     Group {
                         if !store.showingList {
-                            if let tab = store.activeTab, store.entries.isEmpty {
+                            if let tab = store.activeTab, !store.locked, store.entries.isEmpty {
                                 Button("Выбрать приложения") { store.editTab(tab) }.buttonStyle(.glass)
                                     .frame(maxWidth: .infinity)
                             } else {
@@ -64,6 +67,11 @@ struct LaunchpadView: View {
                     }
                     .frame(maxHeight: .infinity)
 
+                    if hasFavorites {
+                        FavoritesBar(store: store, width: geo.size.width - 48)
+                            .frame(height: shelfHeight)
+                            .allowsHitTesting(!store.selecting)
+                    }
                     PageDots(store: store)
                         .opacity(!store.showingList && store.pageCount > 1 ? 1 : 0)
                         .frame(height: layout.bottomInset)
@@ -98,7 +106,7 @@ struct LaunchpadView: View {
                 if store.undoEntries != nil && !store.showingOrganizer {
                     UndoToast(store: store)
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, layout.bottomInset + 8)
+                        .padding(.bottom, layout.bottomInset + shelfHeight + 8)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .zIndex(4)
                 }
@@ -133,12 +141,14 @@ struct LaunchpadView: View {
                         CircleButton(symbol: "checkmark.circle", help: "Выбрать приложения или папки (⌘ + клик)") {
                             store.beginSelection()
                         }
-                        CircleButton(symbol: "folder.badge.plus", help: "Новая папка") {
-                            store.createFolder()
-                        }
-                        if store.activeTab == nil {
-                            CircleButton(symbol: "wand.and.sparkles", help: "Разложить по папкам") {
-                                withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                        if !store.locked {
+                            CircleButton(symbol: "folder.badge.plus", help: "Новая папка") {
+                                store.createFolder()
+                            }
+                            if store.activeTab == nil {
+                                CircleButton(symbol: "wand.and.sparkles", help: "Разложить по папкам") {
+                                    withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                                }
                             }
                         }
                     }
@@ -175,7 +185,7 @@ struct LaunchpadView: View {
             // Apps dragged in from Finder join the grid, wherever they live on disk.
             .dropDestination(for: URL.self) { urls, _ in
                 let apps = urls.filter { $0.pathExtension == "app" }
-                guard !store.selecting, !store.showHidden, !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
+                guard !store.locked, !store.selecting, !store.showHidden, !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
                 store.query = ""
                 withAnimation(.spring(duration: 0.35)) { _ = store.addApps(apps) }
                 return true
@@ -546,17 +556,24 @@ private struct SelectionControls: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TextField("Название папки", text: $store.groupName)
-                .textFieldStyle(.roundedBorder).frame(width: 260)
+            if !store.locked {
+                TextField("Название папки", text: $store.groupName)
+                    .textFieldStyle(.roundedBorder).frame(width: 260)
+            }
             HStack(spacing: 14) {
                 Text(store.marked.isEmpty ? "Выберите приложения или папки" : "Выбрано: \(store.marked.count)")
                     .foregroundStyle(.white)
                 Button("Отмена") { store.cancelSelection() }.buttonStyle(.glass)
-                Button(store.selectingFolders == true ? "Объединить" : "Создать папку") {
-                    store.groupMarked()
+                if store.selectingFolders == false && !store.running.isDisjoint(with: store.marked) {
+                    Button("Завершить выбранные…") { store.quitApps(store.marked) }.buttonStyle(.glass)
                 }
-                .buttonStyle(.glassProminent)
-                .disabled(store.marked.count < 2)
+                if !store.locked {
+                    Button(store.selectingFolders == true ? "Объединить" : "Создать папку") {
+                        store.groupMarked()
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(store.marked.count < 2)
+                }
             }
         }
         .environment(\.colorScheme, .dark)
@@ -592,14 +609,14 @@ struct EntryCell: View {
             .overlay { if isDragged && store.folderTargetID == nil { LandingSlot(iconSize: layout.iconSize) } }
             .contentShape(Rectangle())
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                guard !store.selecting else { return }
+                guard !store.locked, !store.selecting else { return }
                 withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
             })
             .arrangeGesture(store, id: entry.id, source: .grid, iconSize: layout.iconSize, activate: open)
             .contextMenu {
                 if selectable {
                     Button(checked ? "Снять выделение" : "Выбрать") { store.mark(entry) }
-                    if checked && store.marked.count >= 2 {
+                    if !store.locked && checked && store.marked.count >= 2 {
                         Button(store.selectingFolders == true ? "Объединить" : "Создать папку") { store.groupMarked() }
                     }
                 }
@@ -641,7 +658,7 @@ struct EntryCell: View {
             if let app = store.apps[path] { AppMenu(store: store, app: app, folderID: nil) }
         case .folder(let folder):
             Button("Открыть") { open() }
-            Button("Расформировать папку") { withAnimation(.spring(duration: 0.3)) { store.ungroup(folder.id) } }
+            Button("Расформировать папку") { withAnimation(.spring(duration: 0.3)) { store.ungroup(folder.id) } }.disabled(store.locked)
         }
     }
 }
@@ -653,11 +670,23 @@ struct AppMenu: View {
 
     var body: some View {
         Button("Открыть") { store.launch(app) }
+        Button(store.extras.favorites.contains(app.id) ? "Убрать из избранного" : "Добавить в избранное") {
+            store.toggleFavorite(app.id)
+        }.disabled(store.locked)
+        Button("Псевдонимы для поиска…") { store.editAliases(app) }
+        if store.running.contains(app.id) {
+            Button("Перезапустить…") { store.quitApps([app.id], restart: true) }
+            Button("Завершить…") { store.quitApps([app.id]) }
+        }
         if store.isNew(app.id) {
             Button("Снять пометку NEW") { store.dismissNew(app.id) }
         }
         Button("Показать в Finder") { store.showInFinder(app) }
         Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
+        if !store.locked { layoutActions }
+    }
+
+    @ViewBuilder private var layoutActions: some View {
         let groups = store.folderGroups(for: app.id)
         if !groups.isEmpty {
             Menu("Переместить в папку") {
@@ -747,6 +776,13 @@ struct AppCell: View {
                 .frame(maxWidth: iconSize * 1.6)
         }
         .padding(6)
+        .overlay(alignment: .bottom) {
+            if store.running.contains(app.id) {
+                Circle().fill(.white).frame(width: 4, height: 4)
+                    .shadow(radius: 1).allowsHitTesting(false)
+                    .accessibilityLabel("Запущено")
+            }
+        }
         .background {
             if highlighted {
                 RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.18))
@@ -929,7 +965,9 @@ struct FolderOverlay: View {
                     .offset(x: 44)
                 }
 
-                if addingApps {
+                .disabled(store.locked)
+
+                if addingApps && !store.locked {
                     AddAppsPicker(store: store, folderID: folder.id) {
                         withAnimation(.spring(duration: 0.3)) { addingApps = false }
                     }
@@ -952,6 +990,7 @@ struct FolderOverlay: View {
                                     .overlay { if store.drag?.id == path { LandingSlot(iconSize: size) } }
                                     .contentShape(Rectangle())
                                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                                        guard !store.locked else { return }
                                         withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
                                     })
                                     .arrangeGesture(store, id: path, source: .folder(folder.id), iconSize: size) { store.launch(app) }
@@ -1065,7 +1104,7 @@ private struct HideControl: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay {
-            if let app, hoverEnabled, hovering, !store.showHidden, !store.selecting, store.drag == nil {
+            if let app, !store.locked, hoverEnabled, hovering, !store.showHidden, !store.selecting, store.drag == nil {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) { store.hide(app) }
                 } label: {

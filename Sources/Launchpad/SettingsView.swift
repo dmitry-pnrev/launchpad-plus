@@ -31,6 +31,17 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Избранное и расположение") {
+                Toggle("Заблокировать расположение и скрытие значков", isOn: Binding(
+                    get: { store.locked }, set: { store.setLocked($0) }))
+                Toggle("Показывать панель избранного", isOn: Bindable(store).extras.showFavorites)
+                LabeledContent("Размер избранных значков") {
+                    Slider(value: Bindable(store).extras.favoriteSize, in: 32...64, step: 4).frame(width: 200)
+                }
+                Text("Добавляйте приложения в избранное правой кнопкой мыши. Перетаскивайте значки на панели, чтобы изменить порядок.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Сетка") {
                 Toggle("Подбирать сетку под размер экрана", isOn: $prefs.autoGrid)
                 if !prefs.autoGrid {
@@ -45,7 +56,7 @@ struct SettingsView: View {
 
             Section("Встроенные приложения macOS") {
                 Toggle("Показывать логотип Apple на значках", isOn: $prefs.showAppleBadge)
-                Toggle("Скрывать все встроенные приложения macOS", isOn: Bindable(store).hideBuiltIns)
+                Toggle("Скрывать все встроенные приложения macOS", isOn: Bindable(store).hideBuiltIns).disabled(store.locked)
                 Text("Выключите фильтр, чтобы вернуть приложения в их папки и вкладки. Скрытые вручную останутся скрытыми.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -64,7 +75,7 @@ struct SettingsView: View {
             }
 
             Section("Сортировка") {
-                Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps)
+                Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps).disabled(store.locked)
                 Text("Только во вкладке «Все». Если категория неясна, значок останется на сетке.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -92,7 +103,7 @@ struct SettingsView: View {
                     Button("Вернуть скрытые (\(store.hiddenApps.count))") { store.unhideAll() }
                         .disabled(store.hiddenApps.isEmpty)
                     Spacer()
-                    Button("Сбросить сетку…", role: .destructive) { confirmReset() }
+                    Button("Сбросить сетку…", role: .destructive) { confirmReset() }.disabled(store.locked)
                 }
             }
         }

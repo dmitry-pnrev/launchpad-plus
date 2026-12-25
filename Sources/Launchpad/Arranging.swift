@@ -56,7 +56,7 @@ extension LaunchpadStore {
     }
 
     func beginDrag(_ id: String, source: DragState.Source, at start: CGPoint, iconSize: CGFloat) {
-        guard drag == nil else { return }
+        guard !locked, drag == nil else { return }
         let inFolder = source != .grid
         let frame = cellFrame(id, inFolder: inFolder) ?? CGRect(origin: start, size: .zero)
         let center = Self.iconCenter(in: frame, iconSize: iconSize)
@@ -246,7 +246,7 @@ extension View {
         return simultaneousGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named(launchpadSpace))
                 .onChanged { value in
-                    guard !store.selecting else { return }
+                    guard !store.locked, !store.selecting else { return }
                     guard store.drag != nil || hypot(value.translation.width, value.translation.height) >= threshold else { return }
                     let origin = source == .grid ? store.gridFrame(for: 0)?.origin ?? .zero : .zero
                     func screenPoint(_ p: CGPoint) -> CGPoint {

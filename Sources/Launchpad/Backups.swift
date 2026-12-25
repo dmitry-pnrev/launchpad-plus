@@ -61,8 +61,13 @@ struct LauncherSnapshot: Codable {
     let automaticSorting: Bool?
     let hideBuiltIns: Bool?
     let installations: [String: Installation]?
+    let extras: LauncherExtras?
 
     func validate() throws {
+        if let extras {
+            guard (32...64).contains(extras.favoriteSize),
+                  Set(extras.favorites).count == extras.favorites.count else { throw BackupError.invalid }
+        }
         guard version == 1, (4...12).contains(settings.columns), (3...8).contains(settings.rows),
               (48...128).contains(settings.size), [4, 5].contains(settings.fingers),
               ScreenCorner(rawValue: settings.corner) != nil, settings.code <= UInt16.max,

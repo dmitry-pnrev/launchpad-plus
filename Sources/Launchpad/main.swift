@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(launched(_:)),
             name: NSWorkspace.didLaunchApplicationNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(terminated(_:)),
+            name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSApp.mainMenu = makeMenu()
         store.openSettings = { [weak self] in self?.showSettings() }
         applyPreferences()
@@ -30,7 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !atLogin { launcher.show() }
     }
 
+    @objc private func terminated(_ notification: Notification) {
+        store.refreshRunning()
+    }
+
     @objc private func launched(_ notification: Notification) {
+        store.refreshRunning()
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            let url = app.bundleURL { store.didLaunch(url) }
     }

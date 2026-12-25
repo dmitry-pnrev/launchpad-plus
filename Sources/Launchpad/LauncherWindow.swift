@@ -126,6 +126,7 @@ final class LauncherController {
         resetSwipe()
         lastWheelDirection = 0
         store.swipeOffset = 0
+        store.refreshRunning()
         store.refreshInBackground()
 
         panel.alphaValue = 0
@@ -223,7 +224,7 @@ final class LauncherController {
         } as Any)
         // Holding Option jiggles the icons, like the original Launchpad.
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            guard let self, event.window === self.panel, !self.store.editingFolderName, !self.store.selecting else { return event }
+            guard let self, event.window === self.panel, !self.store.locked, !self.store.editingFolderName, !self.store.selecting else { return event }
             let option = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option
             if option != self.optionJiggle, self.store.drag == nil {
                 self.optionJiggle = option
@@ -393,7 +394,7 @@ final class LauncherController {
             return false
         }
         // Finish a gesture even if the pointer has crossed onto the tabs.
-        guard !store.overTabBar || swipeAxisHorizontal != nil else { return false }
+        guard !store.overFavorites, !store.overTabBar || swipeAxisHorizontal != nil else { return false }
         guard event.momentumPhase.isEmpty else { return true }
         let width = max(1, store.gridViewport?.width ?? panel.frame.width)
         func bounded(_ x: CGFloat) -> CGFloat {

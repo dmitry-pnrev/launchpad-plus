@@ -5,6 +5,7 @@ enum AppOrder: String, CaseIterable {
     case newest = "Новые"
     case frequent = "Частые"
     case recent = "Недавние"
+    case running = "Запущенные"
 }
 
 struct AppUsage: Codable {

@@ -148,7 +148,7 @@ struct AddAppsPicker: View {
         let queries = KeyboardLayout.queries(filter)
         let candidates = store.apps.values
             .filter { !inFolder.contains($0.id) && !excluded.contains($0.id) }
-            .filter { $0.matches(queries) }
+            .filter { store.matches($0, queries: queries) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 
         VStack(spacing: 12) {
