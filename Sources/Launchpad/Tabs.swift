@@ -110,7 +110,7 @@ struct TabEditor: View {
                                 if !selected.insert(app.id).inserted { selected.remove(app.id) }
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(nsImage: IconCache.shared.icon(for: app.id)).resizable().frame(width: 32, height: 32)
+                                    Image(nsImage: IconCache.shared.icon(for: app.id)).resizable().frame(width: 32, height: 32).appleBadge(app, size: 32)
                                     Text(app.name).lineLimit(1).foregroundStyle(.white)
                                     Spacer()
                                     Image(systemName: selected.contains(app.id) ? "checkmark.circle.fill" : "circle")

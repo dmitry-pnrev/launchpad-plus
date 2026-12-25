@@ -10,6 +10,7 @@ struct BackupSettings: Codable {
     let automatic: Bool
     let columns: Int
     let rows: Int
+    let showAppleBadge: Bool?
     let size: Double
 
     @MainActor init(_ prefs: Preferences) {
@@ -21,6 +22,7 @@ struct BackupSettings: Codable {
         automatic = prefs.autoGrid
         columns = prefs.columns
         rows = prefs.rows
+        showAppleBadge = prefs.showAppleBadge
         size = prefs.iconSize
     }
 
@@ -32,6 +34,7 @@ struct BackupSettings: Codable {
         prefs.autoGrid = automatic
         prefs.columns = columns
         prefs.rows = rows
+        prefs.showAppleBadge = showAppleBadge ?? true
         prefs.iconSize = size
     }
 }
@@ -46,6 +49,7 @@ struct LauncherSnapshot: Codable {
     let settings: BackupSettings
     let choices: [String: String]?
     let automaticSorting: Bool?
+    let hideBuiltIns: Bool?
 
     func validate() throws {
         guard version == 1, (4...12).contains(settings.columns), (3...8).contains(settings.rows),

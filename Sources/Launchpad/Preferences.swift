@@ -83,6 +83,7 @@ final class Preferences {
     var autoGrid: Bool { didSet { defaults.set(autoGrid, forKey: "autoGrid") } }
     var columns: Int { didSet { defaults.set(columns, forKey: "columns") } }
     var rows: Int { didSet { defaults.set(rows, forKey: "rows") } }
+    var showAppleBadge: Bool { didSet { defaults.set(showAppleBadge, forKey: "showAppleBadge") } }
     var iconSize: Double { didSet { defaults.set(iconSize, forKey: "iconSize") } }
 
     private init() {
@@ -96,6 +97,7 @@ final class Preferences {
             "columns": 7,
             "rows": 5,
             "iconSize": 88.0,
+            "showAppleBadge": true,
         ])
         hotKey = HotKeyCombo(keyCode: UInt32(defaults.integer(forKey: "hotKeyCode")),
                              modifiers: NSEvent.ModifierFlags(rawValue: UInt(defaults.integer(forKey: "hotKeyModifiers"))))
@@ -105,6 +107,7 @@ final class Preferences {
         autoGrid = defaults.bool(forKey: "autoGrid")
         columns = defaults.integer(forKey: "columns")
         rows = defaults.integer(forKey: "rows")
+        showAppleBadge = defaults.bool(forKey: "showAppleBadge")
         iconSize = defaults.double(forKey: "iconSize")
     }
 }

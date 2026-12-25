@@ -6,6 +6,62 @@ import Observation
 @MainActor @Observable
 final class LaunchpadStore {
     private(set) var apps: [String: AppInfo] = [:]
+    private var filteredApps: [String: AppInfo] = [:]
+    var hideBuiltIns = false {
+        didSet {
+            guard oldValue != hideBuiltIns else { return }
+            if persistsLayout { UserDefaults.standard.set(hideBuiltIns, forKey: "hideBuiltIns") }
+            cancelDrag()
+            cancelSelection()
+            clearUndo()
+            closeFolder()
+            tabDraft = nil
+            showingOrganizer = false
+            partitionApps(apps.merging(filteredApps) { first, _ in first })
+            currentPage = 0
+            swipeOffset = 0
+            selection = 0
+            scheduleBackup()
+        }
+    }
+
+    private func partitionApps(_ installed: [String: AppInfo]) {
+        filteredApps = hideBuiltIns ? installed.filter { $0.value.isBuiltIn } : [:]
+        apps = hideBuiltIns ? installed.filter { !$0.value.isBuiltIn } : installed
+    }
+
+    // Only the visible projection participates in grid edits. The saved layout
+    // also retains filtered slots, including entire folders and tab membership.
+    private func visible(_ layout: [LayoutEntry]) -> [LayoutEntry] {
+        guard !filteredApps.isEmpty else { return layout }
+        return layout.compactMap { entry in
+            guard var folder = entry.folder else { return filteredApps[entry.id] == nil ? entry : nil }
+            folder.apps.removeAll { filteredApps[$0] != nil }
+            return folder.apps.isEmpty && folder.id != openFolderID ? nil : .folder(folder)
+        }
+    }
+
+    private func preservingFiltered(_ edited: [LayoutEntry], from original: [LayoutEntry]) -> [LayoutEntry] {
+        guard !filteredApps.isEmpty else { return edited }
+        var result = edited
+        for (slot, entry) in original.enumerated() {
+            if var folder = entry.folder {
+                let hidden = folder.apps.enumerated().filter { filteredApps[$0.element] != nil }
+                guard !hidden.isEmpty else { continue }
+                if let i = result.firstIndex(where: { $0.folder?.id == folder.id }), var changed = result[i].folder {
+                    for (index, path) in hidden { changed.apps.insert(path, at: min(index, changed.apps.count)) }
+                    result[i] = .folder(changed)
+                } else {
+                    folder.apps = hidden.map(\.element)
+                    result.insert(.folder(folder), at: min(slot, result.count))
+                }
+            } else if filteredApps[entry.id] != nil {
+                result.insert(entry, at: min(slot, result.count))
+            }
+        }
+        return result
+    }
+
     private(set) var order: AppOrder = .manual
     private(set) var showHidden = false
     private(set) var hiddenItems: [AppInfo] = []
@@ -79,10 +135,11 @@ final class LaunchpadStore {
     var tabDraft: TabDraft?
     @ObservationIgnored var overTabBar = false
     private(set) var entries: [LayoutEntry] {
-        get { activeTab?.entries ?? allEntries }
+        get { visible(activeTab?.entries ?? allEntries) }
         set {
-            if let tabIndex { tabs[tabIndex].entries = newValue }
-            else { allEntries = newValue }
+            let layout = preservingFiltered(newValue, from: activeTab?.entries ?? allEntries)
+            if let tabIndex { tabs[tabIndex].entries = layout }
+            else { allEntries = layout }
         }
     }
 
@@ -101,7 +158,7 @@ final class LaunchpadStore {
 
     func editTab(_ tab: LauncherTab?) {
         guard drag == nil, openFolderID == nil, !showingOrganizer else { return }
-        tabDraft = TabDraft(tab: tab, paths: tab?.paths ?? [])
+        tabDraft = TabDraft(tab: tab, paths: (tab?.paths ?? []).subtracting(filteredApps.keys))
     }
 
     func validTabName(_ name: String, except id: UUID?) -> Bool {
@@ -116,6 +173,7 @@ final class LaunchpadStore {
         var tab = index.map { tabs[$0] } ?? LauncherTab(id: UUID(), name: name, entries: [])
         tab.name = name
         let available = paths.intersection(apps.keys).subtracting(unavailablePaths(for: id))
+            .union(tab.paths.intersection(filteredApps.keys))
         let additions = available.subtracting(tab.paths).compactMap { apps[$0] }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         tab.entries = tab.entries.compactMap { entry in
@@ -159,7 +217,7 @@ final class LaunchpadStore {
 
     func folderGroups(for path: String) -> [FolderGroup] {
         func destinations(_ layout: [LayoutEntry]) -> [Folder] {
-            layout.compactMap(\.folder).filter { !$0.apps.contains(path) }
+            visible(layout).compactMap(\.folder).filter { !$0.apps.contains(path) }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         let assigned = unavailablePaths(for: nil).contains(path)
@@ -297,7 +355,7 @@ final class LaunchpadStore {
     private func snapshot() -> LauncherSnapshot {
         LauncherSnapshot(version: 1, layout: allEntries, tabs: tabs, hidden: hiddenApps.sorted(),
                          added: addedApps, usage: usage, settings: BackupSettings(.shared),
-                         choices: sortingChoices, automaticSorting: sortNewApps)
+                         choices: sortingChoices, automaticSorting: sortNewApps, hideBuiltIns: hideBuiltIns)
     }
 
     private func observeBackupSettings() {
@@ -370,6 +428,7 @@ final class LaunchpadStore {
             hiddenApps = Set(saved.hidden)
             addedApps = saved.added
             sortingChoices = saved.choices ?? [:]
+            hideBuiltIns = saved.hideBuiltIns ?? false
             sortNewApps = saved.automaticSorting ?? false
             persistChoices()
             usage = saved.usage
@@ -416,6 +475,7 @@ final class LaunchpadStore {
     init(persistsLayout: Bool = true) {
         self.persistsLayout = persistsLayout
         if persistsLayout {
+            hideBuiltIns = UserDefaults.standard.bool(forKey: "hideBuiltIns")
             sortingChoices = UserDefaults.standard.dictionary(forKey: "sortingChoices") as? [String: String] ?? [:]
             sortNewApps = UserDefaults.standard.bool(forKey: "sortNewApps")
         }
@@ -489,7 +549,9 @@ final class LaunchpadStore {
         refreshState = .idle
         if showHidden { refreshHidden() }
         refreshGeneration += 1 // results of any in-flight background scan are now stale
-        apps = Dictionary(scanned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let installed = Dictionary(scanned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        partitionApps(installed)
 
         func reconcile(_ layout: [LayoutEntry], includeNew: Bool) -> [LayoutEntry] {
             var placed = Set<String>()
@@ -497,9 +559,9 @@ final class LaunchpadStore {
             for entry in layout {
                 switch entry {
                 case .app(let path):
-                    if apps[path] != nil, placed.insert(path).inserted { reconciled.append(entry) }
+                    if installed[path] != nil, placed.insert(path).inserted { reconciled.append(entry) }
                 case .folder(var folder):
-                    folder.apps = folder.apps.filter { apps[$0] != nil && placed.insert($0).inserted }
+                    folder.apps = folder.apps.filter { installed[$0] != nil && placed.insert($0).inserted }
                     if !folder.apps.isEmpty || folder.id == openFolderID { reconciled.append(.folder(folder)) }
                 }
             }
@@ -569,7 +631,7 @@ final class LaunchpadStore {
     func hide(_ app: AppInfo) {
         hiddenApps.insert(app.id)
         if openFolder?.apps == [app.id] { closeFolder() }
-        apply(apps.values.filter { $0.id != app.id })
+        apply(apps.values.filter { $0.id != app.id } + filteredApps.values)
     }
 
     func unhideAll() {

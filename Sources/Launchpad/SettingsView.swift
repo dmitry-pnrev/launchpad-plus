@@ -43,6 +43,13 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Встроенные приложения macOS") {
+                Toggle("Показывать логотип Apple на значках", isOn: $prefs.showAppleBadge)
+                Toggle("Скрывать все встроенные приложения macOS", isOn: Bindable(store).hideBuiltIns)
+                Text("Выключите фильтр, чтобы вернуть приложения в их папки и вкладки. Скрытые вручную останутся скрытыми.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Сортировка") {
                 Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps)
                 Text("Только во вкладке «Все». Если категория неясна, значок останется на сетке.")

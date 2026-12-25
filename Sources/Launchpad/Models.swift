@@ -1,4 +1,5 @@
 import AppKit
+import Security
 
 /// An installed application found on disk.
 struct AppInfo: Identifiable, Hashable {
@@ -7,6 +8,7 @@ struct AppInfo: Identifiable, Hashable {
     let url: URL
     let bundleID: String?
     let added: Date
+    let isBuiltIn: Bool
     var originalName: String { url.deletingPathExtension().lastPathComponent }
 
     func matches(_ query: String) -> Bool {
@@ -39,6 +41,53 @@ enum LayoutEntry: Codable, Hashable, Identifiable {
 }
 
 enum AppScanner {
+    // System bundles can return under /Applications after reinstallation.
+    // An identifier alone is insufficient for a bundle on a writable volume.
+    private static let systemIDs: Set<String> = [
+        "com.apple.AboutThisMacLauncher", "com.apple.ActivityMonitor", "com.apple.AddressBook",
+        "com.apple.AppStore", "com.apple.Automator", "com.apple.BluetoothFileExchange",
+        "com.apple.Chess", "com.apple.ColorSyncUtility", "com.apple.Console",
+        "com.apple.DVDPlayer", "com.apple.DeskCam", "com.apple.Dictionary",
+        "com.apple.DigitalColorMeter", "com.apple.DirectoryUtility", "com.apple.DiskUtility",
+        "com.apple.ExpansionSlotUtility", "com.apple.FaceTime", "com.apple.FolderActionsSetup",
+        "com.apple.FontBook", "com.apple.GenerativePlaygroundApp", "com.apple.Home",
+        "com.apple.IPAInstaller", "com.apple.Image_Capture", "com.apple.Magnifier",
+        "com.apple.Maps", "com.apple.MigrateAssistant", "com.apple.MobileSMS",
+        "com.apple.Music", "com.apple.Notes", "com.apple.Passwords",
+        "com.apple.PhotoBooth", "com.apple.Photos", "com.apple.Preview",
+        "com.apple.QuickTimePlayerX", "com.apple.Safari", "com.apple.ScreenContinuity",
+        "com.apple.ScreenSharing", "com.apple.ScriptEditor2", "com.apple.Stickies",
+        "com.apple.SystemProfiler", "com.apple.TV", "com.apple.Terminal",
+        "com.apple.TextEdit", "com.apple.Ticket-Viewer", "com.apple.VoiceMemos",
+        "com.apple.VoiceOverUtility", "com.apple.airport.airportutility", "com.apple.appleseed.FeedbackAssistant",
+        "com.apple.apps.launcher", "com.apple.archiveutility", "com.apple.audio.AudioMIDISetup",
+        "com.apple.backup.launcher", "com.apple.calculator", "com.apple.campo",
+        "com.apple.clock", "com.apple.exposelauncher", "com.apple.findmy",
+        "com.apple.freeform", "com.apple.games", "com.apple.grapher",
+        "com.apple.helpviewer", "com.apple.iBooksX", "com.apple.iCal",
+        "com.apple.journal", "com.apple.keychainaccess", "com.apple.mail",
+        "com.apple.mobilephone", "com.apple.news", "com.apple.podcasts",
+        "com.apple.printcenter", "com.apple.reminders", "com.apple.screenshot.launcher",
+        "com.apple.shortcuts", "com.apple.siri.launcher", "com.apple.stocks",
+        "com.apple.systempreferences", "com.apple.weather", "com.apple.wifi.diagnostics",
+    ]
+
+    private static func builtIn(_ path: String, identifier: String?) -> Bool {
+        guard let identifier, identifier.hasPrefix("com.apple.") else { return false }
+        if path.hasPrefix("/System/Applications/") ||
+            path.hasPrefix("/System/Library/CoreServices/") ||
+            path.hasPrefix("/System/Volumes/Preboot/Cryptexes/App/System/Applications/") ||
+            path.hasPrefix("/System/Cryptexes/App/System/Applications/") { return true }
+        guard systemIDs.contains(identifier) else { return false }
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        let rule = "anchor apple and identifier \"\(identifier)\""
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+              let code, SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
     static let roots: [String] = [
         "/Applications",
         "/Applications/Utilities",
@@ -78,7 +127,8 @@ enum AppScanner {
         let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
         return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path),
                        bundleID: bundle?.bundleIdentifier,
-                       added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast)
+                       added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast,
+                       isBuiltIn: builtIn(path, identifier: bundle?.bundleIdentifier))
     }
 
     static func scan() -> [AppInfo] {
@@ -97,6 +147,8 @@ enum AppScanner {
             if let app = app(at: url) { result.append(app) }
         }
 
+        // Finder may flag the Safari link as hidden. Deduplicate by its resolved path.
+        add(URL(fileURLWithPath: "/Applications/Safari.app"))
         for root in roots {
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: root), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for item in items {

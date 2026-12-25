@@ -50,7 +50,7 @@ struct LaunchpadView: View {
 
                     Group {
                         if !store.showingList {
-                            if let tab = store.activeTab, tab.entries.isEmpty {
+                            if let tab = store.activeTab, store.entries.isEmpty {
                                 Button("Выбрать приложения") { store.editTab(tab) }.buttonStyle(.glass)
                                     .frame(maxWidth: .infinity)
                             } else {
@@ -704,6 +704,7 @@ struct AppCell: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: iconSize, height: iconSize)
+                    .appleBadge(app, size: iconSize)
                     .matched(matchID, in: morph)
                     .scaleEffect(mergeTarget ? 0.7 : (hovering ? 1.05 : 1))
             }
@@ -1035,5 +1036,25 @@ private struct HideControl: ViewModifier {
             }
         }
         .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func appleBadge(_ app: AppInfo?, size: CGFloat) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            if app?.isBuiltIn == true && Preferences.shared.showAppleBadge {
+                let diameter = min(23, max(12, size * 0.26))
+                Image(systemName: "apple.logo")
+                    .font(.system(size: diameter * 0.62))
+                    .foregroundStyle(.white)
+                    .frame(width: diameter, height: diameter)
+                    .background(.black.opacity(0.66), in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.48), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.22), radius: 1, y: 1)
+                    .padding(size * 0.035)
+                    .help("Встроенное приложение macOS")
+                    .accessibilityLabel("Встроенное приложение macOS")
+            }
+        }
     }
 }
