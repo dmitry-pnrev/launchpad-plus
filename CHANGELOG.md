@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.0
+
+- Choose English or Russian in Settings. English is the first-launch default. The language selection persists across launches.
+
 ## 1.17.0 — Launchpad Plus
 
 First version prepared for the public fork. No release assets have been published.

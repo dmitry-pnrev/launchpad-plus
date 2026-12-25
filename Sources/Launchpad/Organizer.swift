@@ -3,7 +3,38 @@ import Foundation
 /// Sorts apps into folders by what they are: well-known apps by name, everything else by the
 /// App Store category in its Info.plist.
 enum Organizer {
-    static let other = "Другое"
+    static var other: String { title("Другое") }
+
+    static func title(_ key: String) -> String {
+        switch key {
+        case "Другое": ui("Other", key)
+        case "ИИ": ui("AI", key)
+        case "Разработка": ui("Development", key)
+        case "Дизайн": ui("Design", key)
+        case "Общение": ui("Communication", key)
+        case "Работа": ui("Work", key)
+        case "Мультимедиа": ui("Media", key)
+        case "Браузеры": ui("Browsers", key)
+        case "Игры": ui("Games", key)
+        case "Утилиты": ui("Utilities", key)
+        case "Фото и изображения": ui("Photos & Images", key)
+        case "Видеомонтаж": ui("Video Editing", key)
+        case "Финансы": ui("Finance", key)
+        case "Образование": ui("Education", key)
+        case "Образ жизни": ui("Lifestyle", key)
+        case "Маркетинг и реклама": ui("Marketing & Advertising", key)
+        case "Создание музыки": ui("Music Production", key)
+        case "Заметки и планирование": ui("Notes & Planning", key)
+        case "Документы и офис": ui("Documents & Office", key)
+        case "Облачные хранилища": ui("Cloud Storage", key)
+        case "VPN и безопасность": ui("VPN & Security", key)
+        case "Удалённый доступ": ui("Remote Access", key)
+        case "Загрузки": ui("Downloads", key)
+        case "Драйверы и оборудование": ui("Drivers & Hardware", key)
+        case "Системные": ui("System", key)
+        default: key
+        }
+    }
 
     /// Name / bundle-ID fragments for apps whose category is missing or too broad. Checked in order.
     private static let rules: [(folder: String, keywords: [String])] = [
@@ -82,6 +113,10 @@ enum Organizer {
     }()
 
     static func confidentCategory(_ app: AppInfo) -> String? {
+        categoryKey(app).map(title)
+    }
+
+    private static func categoryKey(_ app: AppInfo) -> String? {
         for key in [app.bundleID ?? "", app.originalName, app.name] {
             if let result = catalog[key.lowercased()] { return result }
         }
@@ -110,19 +145,19 @@ enum Organizer {
             keyword.contains(" ") || keyword.contains(".") || keyword.contains("-")
                 ? names.contains { $0.contains(keyword) } : nameWords.contains(keyword)
         }) {
-            return rule.folder
+            return title(rule.folder)
         }
         let bundleParts = Set((app.bundleID?.lowercased() ?? "").split(separator: ".").dropFirst().map(String.init))
         for rule in rules where rule.keywords.contains(where: bundleParts.contains) {
-            return rule.folder
+            return title(rule.folder)
         }
         if let info = Bundle(url: app.url)?.infoDictionary,
            let category = info["LSApplicationCategoryType"] as? String {
             let key = category.replacingOccurrences(of: "public.app-category.", with: "")
-            if key.hasSuffix("-games") { return "Игры" }
-            if let folder = categories[key] { return folder }
+            if key.hasSuffix("-games") { return title("Игры") }
+            if let folder = categories[key] { return title(folder) }
         }
-        if app.id.contains("/Utilities/") { return "Утилиты" }
+        if app.id.contains("/Utilities/") { return title("Утилиты") }
         return other
     }
 

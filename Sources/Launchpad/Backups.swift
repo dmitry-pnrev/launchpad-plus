@@ -80,8 +80,8 @@ enum BackupError: LocalizedError {
     case invalid, rollback
     var errorDescription: String? {
         switch self {
-        case .invalid: "Копия повреждена или несовместима с этой версией Launchpad Plus."
-        case .rollback: "Не удалось записать раскладку и завершить откат. Предыдущая версия сохранена в резервных копиях."
+        case .invalid: ui("The backup is damaged or incompatible with this version of Launchpad Plus.", "Копия повреждена или несовместима с этой версией Launchpad Plus.")
+        case .rollback: ui("Could not save or roll back the layout. The previous version is in your backups.", "Не удалось записать раскладку и завершить откат. Предыдущая версия сохранена в резервных копиях.")
         }
     }
 }
@@ -168,41 +168,41 @@ struct BackupPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Резервные копии").font(.title2.bold())
-            Text("Launchpad Plus автоматически сохраняет раскладку, вкладки, скрытые приложения, настройки и статистику на этом Mac. Хранятся 20 последних копий и по одной за дни с изменениями за последние 30 дней.")
+            Text(ui("Backups", "Резервные копии")).font(.title2.bold())
+            Text(ui("Launchpad Plus automatically saves your layout, tabs, hidden apps, settings and usage history on this Mac. It keeps the latest 20 backups and one per day with changes for the last 30 days.", "Launchpad Plus автоматически сохраняет раскладку, вкладки, скрытые приложения, настройки и статистику на этом Mac. Хранятся 20 последних копий и по одной за дни с изменениями за последние 30 дней."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Создать копию") { restored = false; store.backupNow(force: true) }
-                Button("Показать в Finder") { store.showBackupDirectory() }
+                Button(ui("Back Up Now", "Создать копию")) { restored = false; store.backupNow(force: true) }
+                Button(ui("Show in Finder", "Показать в Finder")) { store.showBackupDirectory() }
             }
             List(store.backups) { file in
                 HStack {
                     Text(file.title).monospacedDigit()
                     Spacer()
-                    Button("Восстановить…") { selected = file }.buttonStyle(.bordered)
+                    Button(ui("Restore…", "Восстановить…")) { selected = file }.buttonStyle(.bordered)
                 }
             }.frame(height: 240)
             HStack {
                 if let error = store.backupError {
                     Text(error).foregroundStyle(.red).font(.caption)
                 } else if restored {
-                    Text("Восстановлено").foregroundStyle(.green)
+                    Text(ui("Restored", "Восстановлено")).foregroundStyle(.green)
                 }
                 Spacer()
-                Button("Готово") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(ui("Done", "Готово")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(22).frame(width: 510)
-        .alert("Восстановить копию?", isPresented: Binding(
+        .alert(ui("Restore backup?", "Восстановить копию?"), isPresented: Binding(
             get: { selected != nil }, set: { if !$0 { selected = nil } }
         ), presenting: selected) { file in
-            Button("Восстановить", role: .destructive) {
+            Button(ui("Restore", "Восстановить"), role: .destructive) {
                 store.restoreBackup(file)
                 restored = store.backupError == nil
             }
-            Button("Отмена", role: .cancel) {}
+            Button(ui("Cancel", "Отмена"), role: .cancel) {}
         } message: { file in
-            Text("Будут применены данные за \(file.title). Сначала Launchpad Plus сохранит текущее состояние. Удалённые приложения не переустанавливаются.")
+            Text(ui("Launchpad Plus will save the current state before restoring data from \(file.title). Removed apps will not be reinstalled.", "Будут применены данные за \(file.title). Сначала Launchpad Plus сохранит текущее состояние. Удалённые приложения не переустанавливаются."))
         }
     }
 }

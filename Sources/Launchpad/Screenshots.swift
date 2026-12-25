@@ -20,9 +20,9 @@ enum Screenshots {
         let grid = GridLayout.fittingGrid(size: size, insets: store.screenInsets)
         store.setGrid(columns: grid.columns, rows: grid.rows)
         store.showLayout(showcase(store, slots: grid.columns * grid.rows))
-        for (name, titles) in [("Работа", ["Mail", "Calendar", "Notes", "Reminders"]),
-                               ("Медиа", ["Music", "Photos", "TV", "Podcasts"]),
-                               ("Инструменты", ["Terminal", "Console", "Calculator", "Disk Utility"])] {
+        for (name, titles) in [(ui("Work", "Работа"), ["Mail", "Calendar", "Notes", "Reminders"]),
+                               (ui("Media", "Медиа"), ["Music", "Photos", "TV", "Podcasts"]),
+                               (ui("Tools", "Инструменты"), ["Terminal", "Console", "Calculator", "Disk Utility"])] {
             let paths = Set(store.apps.values.filter { titles.contains($0.originalName) }.map(\.id))
             if !paths.isEmpty { store.commitTab(name: name, paths: paths, id: nil) }
         }
@@ -43,7 +43,7 @@ enum Screenshots {
             store.openFolderID = nil
         }
 
-        store.query = "фо"
+        store.query = ui("ph", "фо")
         capture(store, size: size, background: background, to: folder.appendingPathComponent("search.jpg"))
         store.query = ""
 
@@ -61,7 +61,7 @@ enum Screenshots {
     private static func showcase(_ store: LaunchpadStore, slots: Int) -> [LayoutEntry] {
         let all = Array(store.apps.values)
         let plan = Organizer.plan(for: all)
-        let folderNames = ["Разработка", "Дизайн", "Документы и офис", "Общение"]
+        let folderNames = ["Разработка", "Дизайн", "Документы и офис", "Общение"].map(Organizer.title)
         let folders = folderNames.compactMap { name in plan.first { $0.name == name } }
         let inFolders = Set(folders.flatMap(\.apps))
         // Skip helpers and installers that nobody would put on a first page.

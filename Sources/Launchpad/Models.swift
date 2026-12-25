@@ -186,11 +186,11 @@ enum AppScanner {
         "/System/Library/CoreServices/Applications/About This Mac.app",
     ]
 
-    private static func russianName(_ bundle: Bundle) -> String? {
-        guard bundle.localizations.contains(where: { $0 == "ru" || $0.hasPrefix("ru-") || $0 == "Russian" }) else { return nil }
+    private static func localizedName(_ bundle: Bundle, language: String) -> String? {
+        if language == "ru" && !bundle.localizations.contains(where: { $0 == "ru" || $0.hasPrefix("ru-") || $0 == "Russian" }) { return nil }
         for key in ["CFBundleDisplayName", "CFBundleName"] {
             let value = bundle.localizedString(forKey: key, value: nil, table: "InfoPlist",
-                                               localizations: [Locale.Language(identifier: "ru")])
+                                               localizations: [Locale.Language(identifier: language)])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty && value != key && !value.contains("$(") { return value }
         }
@@ -202,7 +202,9 @@ enum AppScanner {
         let path = url.resolvingSymlinksInPath().path
         guard url.pathExtension == "app", FileManager.default.fileExists(atPath: path) else { return nil }
         let bundle = Bundle(url: url)
-        var name = bundle.flatMap(russianName) ?? FileManager.default.displayName(atPath: url.path)
+        let language = InterfaceLanguage.current
+        var name = bundle.flatMap { localizedName($0, language: language) }
+            ?? (language == "ru" ? FileManager.default.displayName(atPath: url.path) : url.deletingPathExtension().lastPathComponent)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
         let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey])
         let version = bundle?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""

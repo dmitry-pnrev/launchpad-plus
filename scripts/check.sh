@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 plutil -lint Resources/Info.plist
 mkdir -p .build/plus-tests
-swiftc -module-cache-path "$PWD/.build/plus-tests" Sources/Launchpad/LegacyImport.swift tests/main.swift -o .build/check-import
+swiftc -module-cache-path "$PWD/.build/plus-tests" Sources/Launchpad/InterfaceLanguage.swift Sources/Launchpad/LegacyImport.swift tests/main.swift -o .build/check-import
 .build/check-import
 app="build/Launchpad Plus.app"
 [[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" == io.github.dmitry-pnrev.LaunchpadPlus ]]

@@ -66,11 +66,11 @@ enum LegacyImport {
         guard keys.isDisjoint(with: existing.keys) else { return true }
         if !old.isEmpty || fm.fileExists(atPath: source.appendingPathComponent("layout.json").path) {
             let alert = NSAlert()
-            alert.messageText = "Перенести данные из Launchpad?"
-            alert.informativeText = "Launchpad Plus скопирует раскладку, настройки, статистику и резервные копии. Исходные данные останутся на месте. Закройте старый Launchpad, чтобы сочетания клавиш и жесты не конфликтовали."
-            alert.addButton(withTitle: "Скопировать")
-            alert.addButton(withTitle: "Начать с нуля")
-            alert.addButton(withTitle: "Выйти")
+            alert.messageText = ui("Import data from Launchpad?", "Перенести данные из Launchpad?")
+            alert.informativeText = ui("Launchpad Plus will copy your layout, settings, usage history and backups. Your original data will stay in place. Quit the old Launchpad to avoid shortcut and gesture conflicts.", "Launchpad Plus скопирует раскладку, настройки, статистику и резервные копии. Исходные данные останутся на месте. Закройте старый Launchpad, чтобы сочетания клавиш и жесты не конфликтовали.")
+            alert.addButton(withTitle: ui("Copy", "Скопировать"))
+            alert.addButton(withTitle: ui("Start Fresh", "Начать с нуля"))
+            alert.addButton(withTitle: ui("Quit", "Выйти"))
             switch alert.runModal() {
             case .alertFirstButtonReturn:
                 do {

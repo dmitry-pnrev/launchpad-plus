@@ -21,6 +21,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(terminated(_:)),
             name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         NSApp.mainMenu = makeMenu()
+        InterfaceLanguage.shared.onChange = { [weak self] in
+            guard let self else { return }
+            NSApp.mainMenu = self.makeMenu()
+            self.settingsWindow?.title = ui("Launchpad Plus Settings", "Настройки Launchpad Plus")
+            self.store.changeLanguage()
+        }
         store.openSettings = { [weak self] in self?.showSettings() }
         applyPreferences()
         observePreferences()
@@ -104,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 610),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.delegate = self
-            window.title = "Настройки Launchpad Plus"
+            window.title = ui("Launchpad Plus Settings", "Настройки Launchpad Plus")
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(store: store, hotKey: hotKey))
             window.center()
@@ -125,28 +131,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "О программе Launchpad Plus", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: ui("About Launchpad Plus", "О программе Launchpad Plus"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Настройки…", action: #selector(showSettings), keyEquivalent: ",")
-        appMenu.addItem(withTitle: "Показать Launchpad Plus", action: #selector(showLauncher), keyEquivalent: "l")
+        appMenu.addItem(withTitle: ui("Settings…", "Настройки…"), action: #selector(showSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: ui("Show Launchpad Plus", "Показать Launchpad Plus"), action: #selector(showLauncher), keyEquivalent: "l")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Скрыть Launchpad Plus", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Завершить Launchpad Plus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: ui("Hide Launchpad Plus", "Скрыть Launchpad Plus"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: ui("Quit Launchpad Plus", "Завершить Launchpad Plus"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem()
         main.addItem(editItem)
-        let editMenu = NSMenu(title: "Правка")
-        editMenu.addItem(withTitle: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Скопировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Выбрать всё", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editMenu = NSMenu(title: ui("Edit", "Правка"))
+        editMenu.addItem(withTitle: ui("Cut", "Вырезать"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: ui("Copy", "Скопировать"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: ui("Paste", "Вставить"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: ui("Select All", "Выбрать всё"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
 
         let windowItem = NSMenuItem()
         main.addItem(windowItem)
-        let windowMenu = NSMenu(title: "Окно")
-        windowMenu.addItem(withTitle: "Закрыть", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let windowMenu = NSMenu(title: ui("Window", "Окно"))
+        windowMenu.addItem(withTitle: ui("Close", "Закрыть"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
         return main
     }

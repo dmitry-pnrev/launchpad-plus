@@ -12,92 +12,99 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Открытие Launchpad Plus") {
-                LabeledContent("Сочетание клавиш") {
+            Section {
+                Picker(ui("Language", "Язык"), selection: Bindable(InterfaceLanguage.shared).code) {
+                    Text("English").tag("en")
+                    Text("Русский").tag("ru")
+                }
+            }
+
+            Section(ui("Open Launchpad Plus", "Открытие Launchpad Plus")) {
+                LabeledContent(ui("Keyboard shortcut", "Сочетание клавиш")) {
                     HotKeyRecorder(combo: $prefs.hotKey, hotKey: hotKey)
                 }
-                Picker("Активный угол", selection: $prefs.hotCorner) {
+                Picker(ui("Hot corner", "Активный угол"), selection: $prefs.hotCorner) {
                     ForEach(ScreenCorner.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Сведение пальцев на трекпаде", isOn: $prefs.pinchEnabled)
+                Toggle(ui("Pinch on trackpad", "Сведение пальцев на трекпаде"), isOn: $prefs.pinchEnabled)
                 if prefs.pinchEnabled {
-                    Picker("Жест", selection: $prefs.pinchFingers) {
-                        Text("Большой палец и ещё три").tag(4)
-                        Text("Большой палец и ещё четыре").tag(5)
+                    Picker(ui("Gesture", "Жест"), selection: $prefs.pinchFingers) {
+                        Text(ui("Thumb and three fingers", "Большой палец и ещё три")).tag(4)
+                        Text(ui("Thumb and four fingers", "Большой палец и ещё четыре")).tag(5)
                     }
-                    Text("Чтобы жест не срабатывал дважды, отключите его в разделе «Системные настройки» → «Трекпад» → «Другие жесты». Launchpad Plus также можно открыть из Dock.")
+                    Text(ui("To avoid triggering the gesture twice, turn it off in System Settings → Trackpad → More Gestures. You can also open Launchpad Plus from the Dock.", "Чтобы жест не срабатывал дважды, отключите его в разделе «Системные настройки» → «Трекпад» → «Другие жесты». Launchpad Plus также можно открыть из Dock."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("Расположение") {
-                Toggle("Заблокировать расположение и скрытие значков", isOn: Binding(
+            Section(ui("Layout", "Расположение")) {
+                Toggle(ui("Lock icon layout and prevent hiding apps", "Заблокировать расположение и скрытие значков"), isOn: Binding(
                     get: { store.locked }, set: { store.setLocked($0) }))
             }
 
-            Section("Сетка") {
-                Toggle("Подбирать сетку под размер экрана", isOn: $prefs.autoGrid)
+            Section(ui("Grid", "Сетка")) {
+                Toggle(ui("Fit grid to screen", "Подбирать сетку под размер экрана"), isOn: $prefs.autoGrid)
                 if !prefs.autoGrid {
-                    Stepper("Столбцы: \(prefs.columns)", value: $prefs.columns, in: 4...12)
-                    Stepper("Строки: \(prefs.rows)", value: $prefs.rows, in: 3...8)
+                    Stepper(ui("Columns: \(prefs.columns)", "Столбцы: \(prefs.columns)"), value: $prefs.columns, in: 4...12)
+                    Stepper(ui("Rows: \(prefs.rows)", "Строки: \(prefs.rows)"), value: $prefs.rows, in: 3...8)
                 }
-                LabeledContent("Размер значков") {
+                LabeledContent(ui("Icon size", "Размер значков")) {
                     Slider(value: $prefs.iconSize, in: 48...128, step: 4)
                         .frame(width: 200)
                 }
             }
 
-            Section("Встроенные приложения macOS") {
-                Toggle("Показывать логотип Apple на значках", isOn: $prefs.showAppleBadge)
-                Toggle("Скрывать все встроенные приложения macOS", isOn: Bindable(store).hideBuiltIns).disabled(store.locked)
-                Text("Выключите фильтр, чтобы вернуть приложения в их папки и вкладки. Скрытые вручную останутся скрытыми.")
+            Section(ui("Built-in macOS apps", "Встроенные приложения macOS")) {
+                Toggle(ui("Show Apple logo on icons", "Показывать логотип Apple на значках"), isOn: $prefs.showAppleBadge)
+                Toggle(ui("Hide all built-in macOS apps", "Скрывать все встроенные приложения macOS"), isOn: Bindable(store).hideBuiltIns).disabled(store.locked)
+                Text(ui("Turn this off to restore apps to their folders and tabs. Manually hidden apps will stay hidden.", "Выключите фильтр, чтобы вернуть приложения в их папки и вкладки. Скрытые вручную останутся скрытыми."))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("Новые приложения") {
-                Toggle("Показывать пометку NEW", isOn: $prefs.showNew)
-                Picker("Срок отображения", selection: $prefs.newDays) {
+            Section(ui("New apps", "Новые приложения")) {
+                Toggle(ui("Show NEW badge", "Показывать пометку NEW"), isOn: $prefs.showNew)
+                Picker(ui("Show for", "Срок отображения"), selection: $prefs.newDays) {
                     ForEach(Preferences.newDurations, id: \.self) { days in
-                        Text(days == 1 ? "1 день" : days == 3 ? "3 дня" : "\(days) дней").tag(days)
+                        Text(days == 1 ? ui("1 day", "1 день") : days == 3 ? ui("3 days", "3 дня") : ui("\(days) days", "\(days) дней")).tag(days)
                     }
                 }.disabled(!prefs.showNew)
-                Toggle("Скрывать после первого запуска", isOn: $prefs.clearNewOnLaunch)
+                Toggle(ui("Hide badge after first launch", "Скрывать после первого запуска"), isOn: $prefs.clearNewOnLaunch)
                     .disabled(!prefs.showNew)
-                Text("Зелёная точка на папке означает, что внутри есть новое приложение.")
+                Text(ui("A green dot on a folder means it contains a new app.", "Зелёная точка на папке означает, что внутри есть новое приложение."))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("Сортировка") {
-                Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps).disabled(store.locked)
-                Text("Только во вкладке «Все». Если категория неясна, значок останется на сетке.")
+            Section(ui("Sorting", "Сортировка")) {
+                Toggle(ui("Automatically sort new apps into folders", "Распределять новые приложения по папкам"), isOn: Bindable(store).sortNewApps).disabled(store.locked)
+                Text(ui("Only applies to the All tab. Apps without a clear category stay on the grid.", "Только во вкладке «Все». Если категория неясна, значок останется на сетке."))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("Резервные копии") {
+            Section(ui("Backups", "Резервные копии")) {
                 HStack {
                     if let error = store.backupError {
                         Text(error).font(.caption).foregroundStyle(.red)
                     } else if let last = store.backups.first {
-                        Text("Последняя копия — \(last.title)").font(.caption)
-                    } else { Text("Копий пока нет") }
+                        Text(ui("Last backup — \(last.title)", "Последняя копия — \(last.title)")).font(.caption)
+                    } else { Text(ui("No backups yet", "Копий пока нет")) }
                     Spacer()
-                    Button("Управление…") { showBackups = true }
+                    Button(ui("Manage…", "Управление…")) { showBackups = true }
                 }
             }
 
-            Section("Основные") {
-                Toggle("Открывать при входе в систему", isOn: $launchAtLogin)
+            Section(ui("General", "Основные")) {
+                Toggle(ui("Open at login", "Открывать при входе в систему"), isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
                 HStack {
-                    Button("Обновить список") { IconCache.shared.invalidate(); store.reload() }
-                    Button("Вернуть скрытые (\(store.hiddenApps.count))") { store.unhideAll() }
+                    Button(ui("Refresh app list", "Обновить список")) { IconCache.shared.invalidate(); store.reload() }
+                    Button(ui("Unhide apps (\(store.hiddenApps.count))", "Вернуть скрытые (\(store.hiddenApps.count))")) { store.unhideAll() }
                         .disabled(store.hiddenApps.isEmpty)
                     Spacer()
-                    Button("Сбросить сетку…", role: .destructive) { confirmReset() }.disabled(store.locked)
+                    Button(ui("Reset grid…", "Сбросить сетку…"), role: .destructive) { confirmReset() }.disabled(store.locked)
                 }
             }
         }
@@ -118,10 +125,10 @@ struct SettingsView: View {
 
     private func confirmReset() {
         let alert = NSAlert()
-        alert.messageText = "Сбросить раскладку на вкладке «Все»?"
-        alert.informativeText = "Папки на вкладке «Все» будут удалены, а приложения расположатся по алфавиту. Остальные вкладки сохранятся."
-        alert.addButton(withTitle: "Сбросить")
-        alert.addButton(withTitle: "Отмена")
+        alert.messageText = ui("Reset the layout of the All tab?", "Сбросить раскладку на вкладке «Все»?")
+        alert.informativeText = ui("Folders in All will be removed and apps sorted alphabetically. Other tabs will stay unchanged.", "Папки на вкладке «Все» будут удалены, а приложения расположатся по алфавиту. Остальные вкладки сохранятся.")
+        alert.addButton(withTitle: ui("Reset", "Сбросить"))
+        alert.addButton(withTitle: ui("Cancel", "Отмена"))
         alert.buttons[0].hasDestructiveAction = true
         if alert.runModal() == .alertFirstButtonReturn { store.resetLayout() }
     }
@@ -134,7 +141,7 @@ struct HotKeyRecorder: View {
     @State private var monitor: Any?
 
     var body: some View {
-        Button(recording ? "Нажмите клавиши…" : combo.displayString) {
+        Button(recording ? ui("Press keys…", "Нажмите клавиши…") : combo.displayString) {
             recording ? stop() : start()
         }
         .frame(minWidth: 120)

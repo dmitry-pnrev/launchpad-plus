@@ -14,14 +14,14 @@ struct OrganizeOverlay: View {
         ZStack {
             Color.black.opacity(0.25).onTapGesture { close() }
             VStack(alignment: .leading, spacing: 15) {
-                Text("Разложить по папкам").font(.title.bold())
-                Toggle("Сохранить существующие папки", isOn: $keepExisting)
+                Text(ui("Organize into Folders", "Разложить по папкам")).font(.title.bold())
+                Toggle(ui("Keep existing folders", "Сохранить существующие папки"), isOn: $keepExisting)
                     .toggleStyle(.switch).onChange(of: keepExisting) { _, _ in rebuild() }
-                Text("Перетащите приложения между папками. При смене режима предложения будут рассчитаны заново.")
+                Text(ui("Drag apps between folders. Changing modes will recalculate suggestions.", "Перетащите приложения между папками. При смене режима предложения будут рассчитаны заново."))
                     .foregroundStyle(.secondary)
                 HStack(spacing: 16) {
                     VStack {
-                        destination(nil, "Без папки", draft.loose.count)
+                        destination(nil, ui("No Folder", "Без папки"), draft.loose.count)
                         ScrollView {
                             VStack(spacing: 3) {
                                 ForEach(draft.folders, id: \.id) { folder in
@@ -29,8 +29,8 @@ struct OrganizeOverlay: View {
                                 }
                             }
                         }
-                        Button("＋ Новая папка") {
-                            let folder = Folder(id: UUID(), name: "Новая папка", apps: [])
+                        Button(ui("＋ New Folder", "＋ Новая папка")) {
+                            let folder = Folder(id: UUID(), name: ui("New Folder", "Новая папка"), apps: [])
                             draft.folders.append(folder)
                             selected = folder.id
                         }
@@ -38,7 +38,7 @@ struct OrganizeOverlay: View {
                     Divider()
                     VStack(alignment: .leading) {
                         if let folder = current {
-                            TextField("Название папки", text: Binding(get: {
+                            TextField(ui("Folder name", "Название папки"), text: Binding(get: {
                                 draft.folders.first { $0.id == folder.id }?.name ?? ""
                             }, set: { value in
                                 if let i = draft.folders.firstIndex(where: { $0.id == folder.id }) {
@@ -46,15 +46,15 @@ struct OrganizeOverlay: View {
                                 }
                             })).font(.headline)
                             HStack {
-                                Menu("Объединить с…") {
+                                Menu(ui("Merge with…", "Объединить с…")) {
                                     ForEach(draft.folders.filter { $0.id != folder.id }, id: \.id) { other in
                                         Button(other.name) { merge(folder, into: other.id) }
                                     }
                                 }.disabled(draft.folders.count < 2)
-                                Button("Исключить папку") { merge(folder, into: nil) }
+                                Button(ui("Exclude Folder", "Исключить папку")) { merge(folder, into: nil) }
                             }
                         } else {
-                            Text("Останутся без папки").font(.headline)
+                            Text(ui("Apps without a folder", "Останутся без папки")).font(.headline)
                         }
                         ScrollView {
                             LazyVStack {
@@ -67,12 +67,12 @@ struct OrganizeOverlay: View {
                 }.frame(maxHeight: 390)
                 if let error { Text(error).foregroundStyle(.orange) }
                 HStack {
-                    Text("Без папки — \(draft.loose.count)").foregroundStyle(.secondary)
+                    Text(ui("No folder — \(draft.loose.count)", "Без папки — \(draft.loose.count)")).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Отмена") { close() }.keyboardShortcut(.cancelAction)
-                    Button("Разложить") {
+                    Button(ui("Cancel", "Отмена")) { close() }.keyboardShortcut(.cancelAction)
+                    Button(ui("Organize", "Разложить")) {
                         if store.applyOrganization(draft, keepExistingFolders: keepExisting) { close() }
-                        else { error = store.backupError ?? "Не удалось применить сортировку" }
+                        else { error = store.backupError ?? ui("Could not apply sorting", "Не удалось применить сортировку") }
                     }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
                         .disabled((draft.folders.allSatisfy { $0.apps.isEmpty } && draft.edits.isEmpty)
                             || draft.folders.contains { !$0.apps.isEmpty && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
@@ -109,14 +109,14 @@ struct OrganizeOverlay: View {
             Text(store.apps[path]?.name ?? path).lineLimit(1)
             Spacer()
             if selected == nil && draft.uncertain.contains(path) {
-                Text("Проверить").font(.caption).foregroundStyle(.secondary)
+                Text(ui("Review", "Проверить")).font(.caption).foregroundStyle(.secondary)
             }
             Menu {
-                if selected != nil { Button("Без папки") { draft.move([path], to: nil) } }
+                if selected != nil { Button(ui("No Folder", "Без папки")) { draft.move([path], to: nil) } }
                 ForEach(draft.folders.filter { $0.id != selected }, id: \.id) { folder in
                     Button(folder.name) { draft.move([path], to: folder.id) }
                 }
-            } label: { Image(systemName: "arrow.right") }.fixedSize().help("Переместить")
+            } label: { Image(systemName: "arrow.right") }.fixedSize().help(ui("Move", "Переместить"))
         }.padding(.horizontal, 4).contentShape(Rectangle()).draggable(path)
     }
 
@@ -153,9 +153,9 @@ struct AddAppsPicker: View {
 
         VStack(spacing: 12) {
             HStack {
-                TextField("Поиск приложений", text: $filter)
+                TextField(ui("Search apps", "Поиск приложений"), text: $filter)
                     .textFieldStyle(.roundedBorder)
-                Button("Готово", action: done)
+                Button(ui("Done", "Готово"), action: done)
                     .buttonStyle(.glassProminent)
             }
             ScrollView {
@@ -177,7 +177,7 @@ struct AddAppsPicker: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("Добавить «\(app.name)»")
+                        .help(ui("Add “\(app.name)”", "Добавить «\(app.name)»"))
                     }
                 }
             }
@@ -195,7 +195,7 @@ struct UndoToast: View {
         HStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             Text(store.undoMessage)
-            Button("Отменить") {
+            Button(ui("Undo", "Отменить")) {
                 withAnimation(.spring(duration: 0.4)) { store.undoOrganization() }
             }
             .buttonStyle(.glass)

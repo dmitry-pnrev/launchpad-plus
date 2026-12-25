@@ -33,3 +33,20 @@ reject(bad)
 precondition(!fm.fileExists(atPath: bad.path))
 precondition(!LegacyImport.keys.contains("NSWindow Frame"))
 print("Import tests passed")
+
+let suite = "LaunchpadPlusTests." + UUID().uuidString
+let isolated = UserDefaults(suiteName: suite)!
+defer { isolated.removePersistentDomain(forName: suite) }
+let language = InterfaceLanguage(defaults: isolated)
+precondition(language.code == "en")
+precondition(!LegacyImport.keys.contains("interfaceLanguage"))
+var changes = 0
+language.onChange = { changes += 1 }
+language.code = "ru"
+language.code = "ru"
+precondition(changes == 1 && InterfaceLanguage(defaults: isolated).code == "ru")
+language.code = "en"
+precondition(changes == 2 && InterfaceLanguage(defaults: isolated).code == "en")
+isolated.set("unknown", forKey: "interfaceLanguage")
+precondition(InterfaceLanguage(defaults: isolated).code == "en")
+print("Language tests passed")

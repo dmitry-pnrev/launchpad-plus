@@ -21,7 +21,7 @@ struct TabBar: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Text("Вкладки")
+            Text(ui("Tabs", "Вкладки"))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(height: 17)
@@ -30,18 +30,18 @@ struct TabBar: View {
             ScrollViewReader { reader in
                 ScrollView(.vertical) {
                     VStack(spacing: 3) {
-                        tabButton("Все", id: nil).id("all")
+                        tabButton(ui("All", "Все"), id: nil).id("all")
                         ForEach(store.tabs) { tab in
                             tabButton(tab.name, id: tab.id)
                                 .id(tab.id.uuidString)
                                 .contextMenu {
                                     let items = store.scenario(tab)
-                                    Button("Запустить все") { store.startScenario(tab) }
+                                    Button(ui("Launch All", "Запустить все")) { store.startScenario(tab) }
                                         .disabled(!items.contains { !store.running.contains($0.id) })
-                                    Button("Завершить все…") { store.quitApps(Set(items.map(\.id))) }
+                                    Button(ui("Quit All…", "Завершить все…")) { store.quitApps(Set(items.map(\.id))) }
                                         .disabled(!items.contains { store.running.contains($0.id) })
                                     Divider()
-                                    Button("Изменить вкладку…") { store.editTab(tab) }.disabled(store.locked)
+                                    Button(ui("Edit Tab…", "Изменить вкладку…")) { store.editTab(tab) }.disabled(store.locked)
                                 }
                         }
                     }
@@ -55,9 +55,9 @@ struct TabBar: View {
             if !store.locked {
                 HStack {
                     if let tab = store.activeTab {
-                        icon("pencil", "Изменить вкладку") { store.editTab(tab) }.disabled(store.locked)
+                        icon("pencil", ui("Edit Tab", "Изменить вкладку")) { store.editTab(tab) }.disabled(store.locked)
                     }
-                    icon("plus", "Создать вкладку") { store.editTab(nil) }
+                    icon("plus", ui("Create Tab", "Создать вкладку")) { store.editTab(nil) }
                 }
             }
         }
@@ -111,12 +111,12 @@ struct TabEditor: View {
         ZStack {
             Color.black.opacity(0.36).onTapGesture { store.tabDraft = nil }
             VStack(alignment: .leading, spacing: 14) {
-                Text(draft.tab == nil ? "Новая вкладка" : "Изменить вкладку").font(.title2.bold()).foregroundStyle(.white)
-                TextField("Название вкладки", text: $name).focused($focused)
-                if !title.isEmpty && !valid { Text("Это название уже занято").foregroundStyle(.orange) }
+                Text(draft.tab == nil ? ui("New Tab", "Новая вкладка") : ui("Edit Tab", "Изменить вкладку")).font(.title2.bold()).foregroundStyle(.white)
+                TextField(ui("Tab name", "Название вкладки"), text: $name).focused($focused)
+                if !title.isEmpty && !valid { Text(ui("This name is already in use", "Это название уже занято")).foregroundStyle(.orange) }
                 HStack {
-                    TextField("Поиск приложений", text: $filter)
-                    Text("Выбрано  \(selected.count)").foregroundStyle(.white.opacity(0.8))
+                    TextField(ui("Search apps", "Поиск приложений"), text: $filter)
+                    Text(ui("Selected  \(selected.count)", "Выбрано  \(selected.count)")).foregroundStyle(.white.opacity(0.8))
                 }
                 ScrollView {
                     LazyVStack(spacing: 2) {
@@ -133,20 +133,20 @@ struct TabEditor: View {
                                 }.padding(.horizontal, 8).frame(height: 38).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
-                        if apps.isEmpty { Text("Ничего не найдено").padding() }
+                        if apps.isEmpty { Text(ui("No matches", "Ничего не найдено")).padding() }
                     }
                 }.frame(maxHeight: 320)
                 HStack {
                     if let tab = draft.tab {
-                        Button("Удалить", role: .destructive) { confirming = true }
-                            .alert("Удалить вкладку «\(tab.name)»?", isPresented: $confirming) {
-                                Button("Удалить", role: .destructive) { store.deleteTab(tab.id) }
-                                Button("Отмена", role: .cancel) {}
-                            } message: { Text("Приложения останутся во вкладке «Все».") }
+                        Button(ui("Delete", "Удалить"), role: .destructive) { confirming = true }
+                            .alert(ui("Delete tab “\(tab.name)”?", "Удалить вкладку «\(tab.name)»?"), isPresented: $confirming) {
+                                Button(ui("Delete", "Удалить"), role: .destructive) { store.deleteTab(tab.id) }
+                                Button(ui("Cancel", "Отмена"), role: .cancel) {}
+                            } message: { Text(ui("Apps will remain in the All tab.", "Приложения останутся во вкладке «Все».")) }
                     }
                     Spacer()
-                    Button("Отмена") { store.tabDraft = nil }
-                    Button(draft.tab == nil ? "Создать" : "Сохранить") {
+                    Button(ui("Cancel", "Отмена")) { store.tabDraft = nil }
+                    Button(draft.tab == nil ? ui("Create", "Создать") : ui("Save", "Сохранить")) {
                         store.commitTab(name: title, paths: selected, id: draft.tab?.id)
                     }.buttonStyle(.glassProminent).disabled(!valid).keyboardShortcut(.defaultAction)
                 }

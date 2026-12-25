@@ -97,13 +97,13 @@ extension LaunchpadStore {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: ui("Cancel", "Отмена"))
         alert.window.level = .popUpMenu
         return alert
     }
 
     func editAliases(_ app: AppInfo) {
-        let alert = dialog("Псевдонимы для «\(app.name)»", "Введите варианты через запятую. Очистите поле, чтобы удалить свои варианты.", "Сохранить")
+        let alert = dialog(ui("Search aliases for “\(app.name)”", "Псевдонимы для «\(app.name)»"), ui("Separate aliases with commas. Clear the field to remove your custom aliases.", "Введите варианты через запятую. Очистите поле, чтобы удалить свои варианты."), ui("Save", "Сохранить"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 310, height: 24))
         field.stringValue = extras.aliases[app.id] ?? ""
         alert.accessoryView = field
@@ -148,8 +148,8 @@ extension LaunchpadStore {
         }
         guard !targets.isEmpty else { return }
         let names = targets.compactMap(\.localizedName).sorted().joined(separator: ", ")
-        let alert = dialog(restart ? "Перезапустить приложение?" : "Завершить приложения?", names,
-                           restart ? "Перезапустить" : "Завершить")
+        let alert = dialog(restart ? ui("Restart app?", "Перезапустить приложение?") : ui("Quit apps?", "Завершить приложения?"), names,
+                           restart ? ui("Restart", "Перезапустить") : ui("Quit", "Завершить"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         if selecting { cancelSelection() }
         for target in targets {

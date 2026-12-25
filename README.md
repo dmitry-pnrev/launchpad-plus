@@ -10,7 +10,9 @@ An independent fork of [MacBook Launchpad](https://github.com/shivvyas2/macbook-
 
 [![Build locally for Mac](docs/build.svg)](#build-for-macos)
 
-Version 1.17.0 is a source preview. There is no published installer for this fork yet.
+Version 1.18.0 is a source preview. There is no published installer for this fork yet.
+
+English is the default on first launch. Choose **Settings → Language → Русский** to switch to Russian. Your choice is saved automatically.
 
 ![Demo of the grid, folders, tabs and search with macOS apps](docs/demo.gif)
 

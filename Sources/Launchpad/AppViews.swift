@@ -1,11 +1,17 @@
 import SwiftUI
 
 enum AppOrder: String, CaseIterable {
-    case manual = "Мой порядок"
-    case newest = "Новые"
-    case frequent = "Частые"
-    case recent = "Недавние"
-    case running = "Запущенные"
+    case manual, newest, frequent, recent, running
+
+    var label: String {
+        switch self {
+        case .manual: ui("My Order", "Мой порядок")
+        case .newest: ui("Newest", "Новые")
+        case .frequent: ui("Frequent", "Частые")
+        case .recent: ui("Recent", "Недавние")
+        case .running: ui("Running", "Запущенные")
+        }
+    }
 }
 
 struct AppUsage: Codable, Equatable {
@@ -19,17 +25,17 @@ struct OrderBar: View {
     var body: some View {
         if store.showHidden {
             HStack(spacing: 12) {
-                Label("Скрытые приложения", systemImage: "eye.slash")
+                Label(ui("Hidden apps", "Скрытые приложения"), systemImage: "eye.slash")
                 if !store.hiddenItems.isEmpty {
-                    Button("Вернуть все") { store.unhideAll() }.buttonStyle(.glass)
+                    Button(ui("Unhide All", "Вернуть все")) { store.unhideAll() }.buttonStyle(.glass)
                 }
-                Button("Готово") { store.toggleHidden() }.buttonStyle(.glass)
+                Button(ui("Done", "Готово")) { store.toggleHidden() }.buttonStyle(.glass)
             }.foregroundStyle(.white)
         } else {
             HStack(spacing: 2) {
                 ForEach(AppOrder.allCases, id: \.self) { order in
                     Button { store.setOrder(order) } label: {
-                        Text(order.rawValue).font(.system(size: 12, weight: .medium))
+                        Text(order.label).font(.system(size: 12, weight: .medium))
                             .padding(.horizontal, 12).frame(height: 26)
                             .background(.white.opacity(order == store.order ? 0.24 : 0), in: Capsule())
                             .contentShape(Capsule())
@@ -67,29 +73,27 @@ enum TerminalAction {
         let url = app.url
         guard url.resolvingSymlinksInPath().path == app.id,
               Bundle(url: url)?.executableURL != nil, let command = command(for: url) else {
-            showError("Не удалось проверить путь к приложению.")
+            showError(ui("Could not verify the app path.", "Не удалось проверить путь к приложению."))
             return
         }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Разблокировать «\(app.name)»?"
-        alert.informativeText = """
-        \(url.path)
-
-        Терминал удалит метку карантина у приложения и его содержимого. Это обходит проверку Gatekeeper для этой загрузки. Продолжайте только если доверяете источнику. Пароль администратора вводится только в Терминале.
-        """
-        alert.addButton(withTitle: "Отмена")
-        alert.addButton(withTitle: "Открыть Терминал").hasDestructiveAction = true
+        alert.messageText = ui("Unblock “\(app.name)”?", "Разблокировать «\(app.name)»?")
+        alert.informativeText = "\(url.path)\n\n" + ui(
+            "Terminal will remove the quarantine attribute from the app and its contents. This bypasses Gatekeeper for this download. Continue only if you trust the source. Enter your administrator password only in Terminal.",
+            "Терминал удалит метку карантина у приложения и его содержимого. Это обходит проверку Gatekeeper для этой загрузки. Продолжайте только если доверяете источнику. Пароль администратора вводится только в Терминале.")
+        alert.addButton(withTitle: ui("Cancel", "Отмена"))
+        alert.addButton(withTitle: ui("Open Terminal", "Открыть Терминал")).hasDestructiveAction = true
         alert.window.level = .popUpMenu
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         guard url.resolvingSymlinksInPath().path == app.id,
               let action = NSAppleScript(source: script(for: command)) else {
-            showError("Не удалось подготовить команду.")
+            showError(ui("Could not prepare the command.", "Не удалось подготовить команду."))
             return
         }
         var error: NSDictionary?
         action.executeAndReturnError(&error)
-        if let error { showError(error[NSAppleScript.errorMessage] as? String ?? "Не удалось открыть Терминал.") }
+        if let error { showError(error[NSAppleScript.errorMessage] as? String ?? ui("Could not open Terminal.", "Не удалось открыть Терминал.")) }
     }
 
     @MainActor private static func showError(_ message: String) {

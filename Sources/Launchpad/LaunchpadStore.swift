@@ -253,7 +253,7 @@ final class LaunchpadStore {
     }
 
     func validTabName(_ name: String, except id: UUID?) -> Bool {
-        !name.isEmpty && name.localizedCaseInsensitiveCompare("Все") != .orderedSame &&
+        !name.isEmpty && !["All", "Все"].contains { name.localizedCaseInsensitiveCompare($0) == .orderedSame } &&
             !tabs.contains { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
     }
 
@@ -314,7 +314,7 @@ final class LaunchpadStore {
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         let assigned = unavailablePaths(for: nil).contains(path)
-        var groups = [FolderGroup(id: nil, name: "Все", folders: destinations(allEntries))]
+        var groups = [FolderGroup(id: nil, name: ui("All", "Все"), folders: destinations(allEntries))]
         for tab in tabs where !assigned || tab.paths.contains(path) {
             groups.append(FolderGroup(id: tab.id, name: tab.name, folders: destinations(tab.entries)))
         }
@@ -608,6 +608,11 @@ final class LaunchpadStore {
     }
 
     /// Rescans the disk and reconciles the saved layout: drops uninstalled apps, appends new ones.
+    func changeLanguage() {
+        searchIndex.removeAll()
+        refreshInBackground()
+    }
+
     func reload() {
         if Screenshots.isRendering {
             apply(AppScanner.scan().filter { $0.id.hasPrefix("/System/Applications/") })
@@ -919,13 +924,13 @@ final class LaunchpadStore {
         let paths = selected.flatMap { $0.folder?.apps ?? [$0.id] }.filter { seen.insert($0).inserted }
         guard !paths.isEmpty else { return }
         let title = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let folder = Folder(id: UUID(), name: title.isEmpty ? "Новая папка" : title, apps: paths)
+        let folder = Folder(id: UUID(), name: title.isEmpty ? ui("New Folder", "Новая папка") : title, apps: paths)
         var updated = entries.filter { !marked.contains($0.id) }
         updated.insert(.folder(folder), at: first)
         undoSnapshot = entries
         undoChoices = sortingChoices
         if activeTab == nil { remember(paths, folder: folder.name) }
-        undoMessage = selectingFolders == true ? "Папки объединены" : "Папка создана"
+        undoMessage = selectingFolders == true ? ui("Folders merged", "Папки объединены") : ui("Folder created", "Папка создана")
         entries = updated
         undoResult = entries
         cancelSelection()
@@ -1019,7 +1024,7 @@ final class LaunchpadStore {
     /// Creates a folder (optionally around an app, taking its slot) and opens it for naming.
     func createFolder(with app: String? = nil) {
         guard !locked else { return }
-        let folder = Folder(id: UUID(), name: "Новая папка", apps: app.map { [$0] } ?? [])
+        let folder = Folder(id: UUID(), name: ui("New Folder", "Новая папка"), apps: app.map { [$0] } ?? [])
         if let app, let i = index(of: app) {
             entries[i] = .folder(folder)
             if activeTab == nil { remember([app], folder: folder.name) }
@@ -1100,7 +1105,7 @@ final class LaunchpadStore {
 
     // MARK: Organize assistant
 
-    private(set) var undoMessage = "Приложения распределены по папкам"
+    private(set) var undoMessage = ui("Apps organized into folders", "Приложения распределены по папкам")
     private var undoResult: [LayoutEntry]?
     private var undoSnapshot: [LayoutEntry]?
     var undoEntries: [LayoutEntry]? { undoResult == entries ? undoSnapshot : nil }
@@ -1116,7 +1121,7 @@ final class LaunchpadStore {
         undoChoices = sortingChoices
         sortingChoices.merge(draft.edits) { _, new in new }
         persistChoices()
-        undoMessage = "Приложения распределены по папкам"
+        undoMessage = ui("Apps organized into folders", "Приложения распределены по папкам")
         undoSnapshot = entries
         var folders: [Folder] = keepExistingFolders ? entries.compactMap(\.folder) : []
         let planned = Set(plan.flatMap(\.apps))
@@ -1169,7 +1174,7 @@ final class LaunchpadStore {
     private func suggestedFolderName(for paths: [String]) -> String {
         let names = Set(paths.compactMap { apps[$0] }.map(Organizer.folderName(for:)))
         if names.count == 1, let name = names.first, name != Organizer.other { return name }
-        return "Папка"
+        return ui("Folder", "Папка")
     }
 
 }
