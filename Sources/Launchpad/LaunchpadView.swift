@@ -60,9 +60,9 @@ struct LaunchpadView: View {
 
                 if let folder = store.openFolder {
                     // The panel's glass and icons morph out of the folder icon (matched geometry);
-                    // everything else simply fades.
+                    // Remove the full-screen hit target immediately when closing.
                     FolderOverlay(store: store, folder: folder, layout: layout)
-                        .transition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                         .zIndex(2)
                 }
 
