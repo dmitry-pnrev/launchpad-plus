@@ -1,6 +1,24 @@
 import AppKit
 import Security
 
+/// Physical keys shared by English QWERTY and Russian ЙЦУКЕН.
+enum KeyboardLayout {
+    private static let english = "qwertyuiop[]asdfghjkl;'zxcvbnm,."
+    private static let russian = "йцукенгшщзхъфывапролджэячсмитьбю"
+    private static let toEnglish = Dictionary(uniqueKeysWithValues: zip(russian, english))
+    private static let toRussian = Dictionary(uniqueKeysWithValues: zip(english, russian))
+
+    static func queries(_ input: String) -> [String] {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !text.isEmpty else { return [] }
+        let letters = text.filter(\.isLetter)
+        guard let first = letters.first else { return [text] }
+        let map = toEnglish[first] != nil ? toEnglish : toRussian
+        guard letters.allSatisfy({ map[$0] != nil }) else { return [text] }
+        return [text, String(text.map { map[$0] ?? $0 })]
+    }
+}
+
 /// An installed application found on disk.
 struct AppInfo: Identifiable, Hashable {
     let id: String          // absolute path, stable across launches
@@ -11,8 +29,8 @@ struct AppInfo: Identifiable, Hashable {
     let isBuiltIn: Bool
     var originalName: String { url.deletingPathExtension().lastPathComponent }
 
-    func matches(_ query: String) -> Bool {
-        name.localizedCaseInsensitiveContains(query) || originalName.localizedCaseInsensitiveContains(query)
+    func matches(_ queries: [String]) -> Bool {
+        queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) }
     }
 }
 

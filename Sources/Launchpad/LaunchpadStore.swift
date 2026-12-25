@@ -653,9 +653,9 @@ final class LaunchpadStore {
     // MARK: Search
 
     var searchResults: [AppInfo] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return showingList ? candidates : [] }
-        func score(_ text: String) -> Int? {
+        let queries = KeyboardLayout.queries(query)
+        guard let direct = queries.first else { return showingList ? candidates : [] }
+        func score(_ text: String, _ q: String) -> Int? {
             let name = text.lowercased()
             if name == q { return 0 }
             if name.hasPrefix(q) { return 1 }
@@ -668,9 +668,18 @@ final class LaunchpadStore {
         }
         let scored: [(app: AppInfo, rank: Int)] = candidates.compactMap { app in
             let original = app.originalName
-            let rank = min(score(app.name) ?? 6, original == app.name ? 6 : score(original) ?? 6)
-            if rank == 6 { return app.bundleID?.lowercased().contains(q) == true ? (app, 5) : nil }
-            return (app, rank)
+            // Match quality first, preferring the typed layout on ties.
+            var best = 24
+            for (priority, q) in queries.enumerated() {
+                if let rank = score(app.name, q) {
+                    best = min(best, rank * 4 + priority * 2)
+                }
+                if original != app.name, let rank = score(original, q) {
+                    best = min(best, rank * 4 + priority * 2 + 1)
+                }
+            }
+            if best < 24 { return (app, best) }
+            return app.bundleID?.lowercased().contains(direct) == true ? (app, 20) : nil
         }
         return scored.sorted { a, b in
             if a.rank != b.rank { return a.rank < b.rank }
