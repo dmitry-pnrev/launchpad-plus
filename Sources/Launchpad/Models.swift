@@ -7,6 +7,11 @@ struct AppInfo: Identifiable, Hashable {
     let url: URL
     let bundleID: String?
     let added: Date
+    var originalName: String { url.deletingPathExtension().lastPathComponent }
+
+    func matches(_ query: String) -> Bool {
+        name.localizedCaseInsensitiveContains(query) || originalName.localizedCaseInsensitiveContains(query)
+    }
 }
 
 struct Folder: Codable, Hashable {
@@ -52,15 +57,27 @@ enum AppScanner {
         "/System/Library/CoreServices/Applications/About This Mac.app",
     ]
 
+    private static func russianName(_ bundle: Bundle) -> String? {
+        guard bundle.localizations.contains(where: { $0 == "ru" || $0.hasPrefix("ru-") || $0 == "Russian" }) else { return nil }
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            let value = bundle.localizedString(forKey: key, value: nil, table: "InfoPlist",
+                                               localizations: [Locale.Language(identifier: "ru")])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty && value != key && !value.contains("$(") { return value }
+        }
+        return nil
+    }
+
     /// The app bundle at `url`, wherever it lives on disk. Nil if it isn't an app.
     static func app(at url: URL) -> AppInfo? {
         let path = url.resolvingSymlinksInPath().path
         guard url.pathExtension == "app", FileManager.default.fileExists(atPath: path) else { return nil }
-        var name = FileManager.default.displayName(atPath: url.path)
+        let bundle = Bundle(url: url)
+        var name = bundle.flatMap(russianName) ?? FileManager.default.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
         let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
         return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path),
-                       bundleID: Bundle(url: url)?.bundleIdentifier,
+                       bundleID: bundle?.bundleIdentifier,
                        added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast)
     }
 

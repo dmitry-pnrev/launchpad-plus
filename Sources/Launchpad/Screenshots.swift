@@ -30,7 +30,7 @@ enum Screenshots {
             store.openFolderID = nil
         }
 
-        store.query = "ph"
+        store.query = "фо"
         capture(store, size: size, background: background, to: folder.appendingPathComponent("search.jpg"))
         store.query = ""
 
@@ -48,14 +48,14 @@ enum Screenshots {
     private static func showcase(_ store: LaunchpadStore, slots: Int) -> [LayoutEntry] {
         let all = Array(store.apps.values)
         let plan = Organizer.plan(for: all)
-        let folderNames = ["Developer", "Creative", "Productivity", "Social"]
+        let folderNames = ["Разработка", "Творчество", "Работа", "Общение"]
         let folders = folderNames.compactMap { name in plan.first { $0.name == name } }
         let inFolders = Set(folders.flatMap(\.apps))
         // Skip helpers and installers that nobody would put on a first page.
         let noise = ["helper", "installer", "uninstall", "url handler", "service", "client", "cleanup", "agent",
                      "diagnostic", "assistant", "setup", "utility", "launchpad", "plus", "manager"]
         let loose = byName(all.filter { app in
-            !inFolders.contains(app.id) && !noise.contains { app.name.lowercased().contains($0) }
+            !inFolders.contains(app.id) && !noise.contains { app.originalName.lowercased().contains($0) }
         })
         let apps = loose.prefix(max(0, slots - folders.count)).map { LayoutEntry.app($0.id) }
         return folders.map { .folder($0) } + apps

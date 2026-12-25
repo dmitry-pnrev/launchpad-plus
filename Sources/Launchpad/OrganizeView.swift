@@ -19,20 +19,20 @@ struct OrganizeOverlay: View {
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.white)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Organize Apps")
+                        Text("Разложить по папкам")
                             .font(.system(size: 22, weight: .semibold))
-                        Text("Group your apps into folders by what they do. You can undo this afterwards.")
+                        Text("Приложения будут сгруппированы по назначению. Это действие можно отменить.")
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Toggle("Keep my existing folders", isOn: $keepExisting)
+                Toggle("Сохранить существующие папки", isOn: $keepExisting)
                     .toggleStyle(.switch)
                     .onChange(of: keepExisting) { _, _ in rebuild() }
 
                 if plan.isEmpty {
-                    Text("Everything is already organized.")
+                    Text("Все приложения уже распределены по папкам.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 120)
                 } else {
@@ -52,12 +52,12 @@ struct OrganizeOverlay: View {
 
                 HStack {
                     let count = plan.filter { !excluded.contains($0.id) }.count
-                    Text(count == 1 ? "1 folder" : "\(count) folders")
+                    Text("Папок: \(count)")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Cancel") { close() }
+                    Button("Отмена") { close() }
                         .keyboardShortcut(.cancelAction)
-                    Button("Organize") { apply() }
+                    Button("Разложить") { apply() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.glassProminent)
                         .disabled(count == 0)
@@ -101,7 +101,7 @@ private struct PlanRow: View {
             Toggle("", isOn: $included)
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-            TextField("Folder name", text: $folder.name)
+            TextField("Название папки", text: $folder.name)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(width: 120)
@@ -137,14 +137,14 @@ struct AddAppsPicker: View {
         let excluded = store.activeTab.map { store.unavailablePaths(for: $0.id) } ?? []
         let candidates = store.apps.values
             .filter { !inFolder.contains($0.id) && !excluded.contains($0.id) }
-            .filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+            .filter { filter.isEmpty || $0.matches(filter) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 
         VStack(spacing: 12) {
             HStack {
-                TextField("Filter apps", text: $filter)
+                TextField("Поиск приложений", text: $filter)
                     .textFieldStyle(.roundedBorder)
-                Button("Done", action: done)
+                Button("Готово", action: done)
                     .buttonStyle(.glassProminent)
             }
             ScrollView {
@@ -166,7 +166,7 @@ struct AddAppsPicker: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("Add \(app.name)")
+                        .help("Добавить «\(app.name)»")
                     }
                 }
             }
@@ -183,8 +183,8 @@ struct UndoToast: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            Text("Apps organized into folders")
-            Button("Undo") {
+            Text("Приложения распределены по папкам")
+            Button("Отменить") {
                 withAnimation(.spring(duration: 0.4)) { store.undoOrganization() }
             }
             .buttonStyle(.glass)

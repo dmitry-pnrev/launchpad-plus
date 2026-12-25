@@ -11,54 +11,54 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Open Launchpad") {
-                LabeledContent("Keyboard shortcut") {
+            Section("Открытие Launchpad") {
+                LabeledContent("Сочетание клавиш") {
                     HotKeyRecorder(combo: $prefs.hotKey, hotKey: hotKey)
                 }
-                Picker("Hot corner", selection: $prefs.hotCorner) {
+                Picker("Активный угол", selection: $prefs.hotCorner) {
                     ForEach(ScreenCorner.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Trackpad pinch", isOn: $prefs.pinchEnabled)
+                Toggle("Сведение пальцев на трекпаде", isOn: $prefs.pinchEnabled)
                 if prefs.pinchEnabled {
-                    Picker("Fingers", selection: $prefs.pinchFingers) {
-                        Text("Thumb + 3 fingers").tag(4)
-                        Text("Thumb + 4 fingers").tag(5)
+                    Picker("Жест", selection: $prefs.pinchFingers) {
+                        Text("Большой палец и ещё три").tag(4)
+                        Text("Большой палец и ещё четыре").tag(5)
                     }
-                    Text("Turn off the matching system gesture in System Settings › Trackpad › More Gestures so both don't fire. Clicking the Dock icon also opens Launchpad.")
+                    Text("Чтобы жест не срабатывал дважды, отключите его в разделе «Системные настройки» → «Трекпад» → «Другие жесты». Launchpad также можно открыть из Dock.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("Layout") {
-                Toggle("Fit grid to screen", isOn: $prefs.autoGrid)
+            Section("Сетка") {
+                Toggle("Подбирать сетку под размер экрана", isOn: $prefs.autoGrid)
                 if !prefs.autoGrid {
-                    Stepper("Columns: \(prefs.columns)", value: $prefs.columns, in: 4...12)
-                    Stepper("Rows: \(prefs.rows)", value: $prefs.rows, in: 3...8)
+                    Stepper("Столбцы: \(prefs.columns)", value: $prefs.columns, in: 4...12)
+                    Stepper("Строки: \(prefs.rows)", value: $prefs.rows, in: 3...8)
                 }
-                LabeledContent("Icon size") {
+                LabeledContent("Размер значков") {
                     Slider(value: $prefs.iconSize, in: 48...128, step: 4)
                         .frame(width: 200)
                 }
             }
 
-            Section("General") {
-                Toggle("Open at login", isOn: $launchAtLogin)
+            Section("Основные") {
+                Toggle("Открывать при входе в систему", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
                 HStack {
-                    Button("Rescan Apps") { IconCache.shared.invalidate(); store.reload() }
-                    Button("Show Hidden Apps (\(store.hiddenApps.count))") { store.unhideAll() }
+                    Button("Обновить список") { IconCache.shared.invalidate(); store.reload() }
+                    Button("Вернуть скрытые (\(store.hiddenApps.count))") { store.unhideAll() }
                         .disabled(store.hiddenApps.isEmpty)
                     Spacer()
-                    Button("Reset Layout…", role: .destructive) { confirmReset() }
+                    Button("Сбросить сетку…", role: .destructive) { confirmReset() }
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .frame(width: 560)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -74,10 +74,10 @@ struct SettingsView: View {
 
     private func confirmReset() {
         let alert = NSAlert()
-        alert.messageText = "Reset layout?"
-        alert.informativeText = "All folders are removed and apps are sorted alphabetically."
-        alert.addButton(withTitle: "Reset")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = "Сбросить раскладку на вкладке «Все»?"
+        alert.informativeText = "Папки на вкладке «Все» будут удалены, а приложения расположатся по алфавиту. Остальные вкладки сохранятся."
+        alert.addButton(withTitle: "Сбросить")
+        alert.addButton(withTitle: "Отмена")
         alert.buttons[0].hasDestructiveAction = true
         if alert.runModal() == .alertFirstButtonReturn { store.resetLayout() }
     }
@@ -90,7 +90,7 @@ struct HotKeyRecorder: View {
     @State private var monitor: Any?
 
     var body: some View {
-        Button(recording ? "Press shortcut…" : combo.displayString) {
+        Button(recording ? "Нажмите клавиши…" : combo.displayString) {
             recording ? stop() : start()
         }
         .frame(minWidth: 120)

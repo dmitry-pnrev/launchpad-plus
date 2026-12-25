@@ -22,14 +22,14 @@ struct LaunchpadView: View {
                     }
                     .contextMenu {
                         if !store.showingList {
-                            Button("New Folder") { store.createFolder() }
-                            Button("Add Application…") { store.chooseApps?() }
+                            Button("Новая папка") { store.createFolder() }
+                            Button("Добавить приложение…") { store.chooseApps?() }
                             if store.activeTab == nil {
-                                Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
+                                Button("Разложить по папкам…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
                             }
                             Divider()
                         }
-                        Button("Settings…") { store.openSettings?() }
+                        Button("Настройки…") { store.openSettings?() }
                     }
 
                 VStack(spacing: 0) {
@@ -106,11 +106,11 @@ struct LaunchpadView: View {
 
                 HStack(spacing: 12) {
                     if !store.showingList {
-                        CircleButton(symbol: "folder.badge.plus", help: "New Folder") {
+                        CircleButton(symbol: "folder.badge.plus", help: "Новая папка") {
                             store.createFolder()
                         }
                         if store.activeTab == nil {
-                            CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
+                            CircleButton(symbol: "wand.and.sparkles", help: "Разложить по папкам") {
                                 withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
                             }
                         }
@@ -119,7 +119,7 @@ struct LaunchpadView: View {
                                  help: store.showHidden ? "Вернуться к приложениям" : "Показать скрытые приложения") {
                         store.toggleHidden()
                     }
-                    CircleButton(symbol: "gearshape.fill", help: "Settings") { store.openSettings?() }
+                    CircleButton(symbol: "gearshape.fill", help: "Настройки") { store.openSettings?() }
                 }
                 // Top-right, centered on the search bar's row (field is 34pt tall at the bottom of a 44pt band).
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -213,7 +213,7 @@ struct GridLayout {
 /// Shown while something is dragged in from Finder.
 private struct DropHint: View {
     var body: some View {
-        Label("Drop apps to add them to Launchpad", systemImage: "plus.app")
+        Label("Отпустите приложения, чтобы добавить их в Launchpad", systemImage: "plus.app")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
@@ -243,7 +243,7 @@ struct SearchField: View {
             if !active {
                 HStack(spacing: 5) {
                     magnifier
-                    Text("Search")
+                    Text("Поиск")
                         .font(.system(size: 13, weight: .regular))
                 }
                 .foregroundStyle(.white.opacity(hovering ? 0.75 : 0.6))
@@ -255,7 +255,7 @@ struct SearchField: View {
                 }
                 ZStack(alignment: .leading) {
                     if focused.wrappedValue && text.isEmpty {
-                        Text("Search")
+                        Text("Поиск")
                             .font(.system(size: 13, weight: .regular))
                             .foregroundStyle(.white.opacity(0.45))
                             .allowsHitTesting(false)
@@ -274,7 +274,7 @@ struct SearchField: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Clear Search")
+                    .help("Очистить поиск")
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
@@ -472,8 +472,8 @@ struct EntryCell: View {
         case .app(let path):
             if let app = store.apps[path] { AppMenu(store: store, app: app, folderID: nil) }
         case .folder(let folder):
-            Button("Open") { open() }
-            Button("Ungroup") { withAnimation(.spring(duration: 0.3)) { store.ungroup(folder.id) } }
+            Button("Открыть") { open() }
+            Button("Расформировать папку") { withAnimation(.spring(duration: 0.3)) { store.ungroup(folder.id) } }
         }
     }
 }
@@ -484,8 +484,8 @@ struct AppMenu: View {
     let folderID: UUID?
 
     var body: some View {
-        Button("Open") { store.launch(app) }
-        Button("Show in Finder") { store.showInFinder(app) }
+        Button("Открыть") { store.launch(app) }
+        Button("Показать в Finder") { store.showInFinder(app) }
         Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
         let groups = store.folderGroups(for: app.id)
         if !groups.isEmpty {
@@ -511,15 +511,15 @@ struct AppMenu: View {
                 store.commitTab(name: tab.name, paths: tab.paths.subtracting([app.id]), id: tab.id)
             }
         }
-        Button("Hide from Launchpad") { withAnimation(.spring(duration: 0.3)) { store.hide(app) } }
+        Button("Скрыть в Launchpad") { withAnimation(.spring(duration: 0.3)) { store.hide(app) } }
         if !store.showingList && folderID == nil && store.index(of: app.id) != nil {
-            Button("New Folder with “\(app.name)”") {
+            Button("Создать папку с «\(app.name)»") {
                 withAnimation(.spring(duration: 0.35)) { store.createFolder(with: app.id) }
             }
         }
         if let folderID {
             Divider()
-            Button("Remove from Folder") {
+            Button("Убрать из папки") {
                 withAnimation(.spring(duration: 0.3)) { store.removeFromFolder(folderID, app: app.id) }
             }
         }
@@ -560,6 +560,7 @@ struct AppCell: View {
                 .shadow(color: .black.opacity(0.45), radius: 1.5, y: 1)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .minimumScaleFactor(0.85)
                 .frame(maxWidth: iconSize * 1.6)
         }
         .padding(6)
@@ -665,6 +666,7 @@ struct FolderCell: View {
                 .shadow(color: .black.opacity(0.45), radius: 1.5, y: 1)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .minimumScaleFactor(0.85)
                 .frame(maxWidth: iconSize * 1.6)
         }
         .padding(6)
@@ -704,7 +706,7 @@ struct FolderOverlay: View {
                 .onTapGesture { withAnimation(.spring(duration: 0.34, bounce: 0.05)) { store.closeFolder() } }
 
             VStack(spacing: 18) {
-                TextField("Folder Name", text: Binding(
+                TextField("Название папки", text: Binding(
                     get: { folder.name },
                     set: { name in store.updateFolder(folder.id) { $0.name = name } }
                 ))
@@ -723,7 +725,7 @@ struct FolderOverlay: View {
                     }
                     .buttonStyle(.plain)
                     .launchpadGlass(.regular.interactive(), in: .circle)
-                    .help(addingApps ? "Done Adding" : "Add Apps")
+                    .help(addingApps ? "Завершить добавление" : "Добавить приложения")
                     .offset(x: 44)
                 }
 
@@ -733,7 +735,7 @@ struct FolderOverlay: View {
                     }
                     .transition(.opacity)
                 } else if folder.apps.isEmpty {
-                    Text("Drag apps here, or click + to add some.")
+                    Text("Перетащите приложения сюда или нажмите «+».")
                         .foregroundStyle(.secondary)
                         .frame(height: 80)
                 }
@@ -777,7 +779,7 @@ struct FolderOverlay: View {
         .onChange(of: nameFocused) { _, focused in store.editingFolderName = focused }
         .onAppear {
             // A brand-new folder starts with its name selected and the app picker open.
-            if folder.name == "New Folder" && folder.apps.count <= 1 {
+            if folder.name == "Новая папка" && folder.apps.count <= 1 {
                 nameFocused = true
             }
         }

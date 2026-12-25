@@ -453,8 +453,8 @@ final class LaunchpadStore {
     var searchResults: [AppInfo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return showingList ? candidates : [] }
-        func score(_ app: AppInfo) -> Int? {
-            let name = app.name.lowercased()
+        func score(_ text: String) -> Int? {
+            let name = text.lowercased()
             if name == q { return 0 }
             if name.hasPrefix(q) { return 1 }
             let words = name.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "." })
@@ -462,11 +462,12 @@ final class LaunchpadStore {
             let initials = String(words.compactMap(\.first))
             if initials.hasPrefix(q) { return 3 }
             if name.contains(q) { return 4 }
-            if let bundle = app.bundleID?.lowercased(), bundle.contains(q) { return 5 }
             return nil
         }
         let scored: [(app: AppInfo, rank: Int)] = candidates.compactMap { app in
-            guard let rank = score(app) else { return nil }
+            let original = app.originalName
+            let rank = min(score(app.name) ?? 6, original == app.name ? 6 : score(original) ?? 6)
+            if rank == 6 { return app.bundleID?.lowercased().contains(q) == true ? (app, 5) : nil }
             return (app, rank)
         }
         return scored.sorted { a, b in
@@ -572,7 +573,7 @@ final class LaunchpadStore {
 
     /// Creates a folder (optionally around an app, taking its slot) and opens it for naming.
     func createFolder(with app: String? = nil) {
-        let folder = Folder(id: UUID(), name: "New Folder", apps: app.map { [$0] } ?? [])
+        let folder = Folder(id: UUID(), name: "Новая папка", apps: app.map { [$0] } ?? [])
         if let app, let i = index(of: app) {
             entries[i] = .folder(folder)
         } else {
@@ -648,7 +649,7 @@ final class LaunchpadStore {
     private func suggestedFolderName(for paths: [String]) -> String {
         let names = Set(paths.compactMap { apps[$0] }.map(Organizer.folderName(for:)))
         if names.count == 1, let name = names.first, name != Organizer.other { return name }
-        return "Folder"
+        return "Папка"
     }
 
 }
