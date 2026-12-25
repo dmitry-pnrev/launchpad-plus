@@ -669,17 +669,24 @@ final class LaunchpadStore {
         let scored: [(app: AppInfo, rank: Int)] = candidates.compactMap { app in
             let original = app.originalName
             // Match quality first, preferring the typed layout on ties.
-            var best = 24
+            var best = 30
             for (priority, q) in queries.enumerated() {
                 if let rank = score(app.name, q) {
-                    best = min(best, rank * 4 + priority * 2)
+                    best = min(best, rank * 6 + priority * 3)
                 }
                 if original != app.name, let rank = score(original, q) {
-                    best = min(best, rank * 4 + priority * 2 + 1)
+                    best = min(best, rank * 6 + priority * 3 + 1)
+                }
+                if app.matchesSpokenName(q) {
+                    for spoken in app.spokenNames where spoken.contains(q) {
+                        if let rank = score(spoken, q) {
+                            best = min(best, rank * 6 + priority * 3 + 2)
+                        }
+                    }
                 }
             }
-            if best < 24 { return (app, best) }
-            return app.bundleID?.lowercased().contains(direct) == true ? (app, 20) : nil
+            if best < 30 { return (app, best) }
+            return app.bundleID?.lowercased().contains(direct) == true ? (app, 30) : nil
         }
         return scored.sorted { a, b in
             if a.rank != b.rank { return a.rank < b.rank }

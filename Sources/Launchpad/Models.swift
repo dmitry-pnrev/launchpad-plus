@@ -19,6 +19,48 @@ enum KeyboardLayout {
     }
 }
 
+/// Build spoken-name variants once per scan, never on a keystroke.
+private enum RussianNames {
+    private static let words: [String: String] = [
+        "telegram": "телеграм", "photoshop": "фотошоп", "safari": "сафари",
+        "adobe": "адоб", "illustrator": "иллюстратор", "lightroom": "лайтрум",
+        "premiere": "премьер", "after": "афтер", "effects": "эффектс", "acrobat": "акробат",
+        "figma": "фигма", "canva": "канва", "sketch": "скетч", "blender": "блендер",
+        "chrome": "хром", "google": "гугл", "firefox": "фаерфокс", "vivaldi": "вивальди",
+        "edge": "эдж", "brave": "брейв", "yandex": "яндекс", "browser": "браузер",
+        "discord": "дискорд", "whatsapp": "ватсап", "slack": "слак", "zoom": "зум",
+        "skype": "скайп", "teams": "тимс", "spotify": "спотифай", "steam": "стим",
+        "notion": "ноушен", "obsidian": "обсидиан", "chatgpt": "чатгпт",
+        "claude": "клод", "codex": "кодекс", "cursor": "курсор", "xcode": "икскод",
+        "github": "гитхаб", "docker": "докер", "code": "код", "visual": "вижуал",
+        "studio": "студио", "microsoft": "майкрософт", "word": "ворд", "excel": "эксель",
+        "powerpoint": "пауэрпоинт", "outlook": "аутлук", "pages": "пейджес",
+        "keynote": "кейноут", "numbers": "намберс", "lite": "лайт", "pro": "про",
+        "anydesk": "энидеск", "capcut": "капкат", "launchpad": "лаунчпад"
+    ]
+    private static let alternatives = [
+        "telegram": ["телеграмм"], "whatsapp": ["вотсап", "вацап"],
+        "firefox": ["файрфокс"], "chatgpt": ["чат жпт", "чат джипити", "чат гпт"],
+        "notion": ["ноушн"], "claude": ["клауд"], "adobe": ["адоби"]
+    ]
+
+    static func variants(_ name: String, _ original: String) -> [String] {
+        var result = Set<String>()
+        for title in Set([name.lowercased(), original.lowercased()]) {
+            guard title.contains(where: { $0.isASCII && $0.isLetter }) else { continue }
+            let tokens = title.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            let spoken = tokens.map { token -> String in
+                if let aliases = alternatives[token] { result.formUnion(aliases) }
+                if let known = words[token] { return known }
+                return token.applyingTransform(.latinToCyrillic, reverse: false) ?? token
+            }
+            result.insert(spoken.joined(separator: " "))
+            result.insert(spoken.joined())
+        }
+        return result.filter { !$0.isEmpty }.sorted()
+    }
+}
+
 /// An installed application found on disk.
 struct AppInfo: Identifiable, Hashable {
     let id: String          // absolute path, stable across launches
@@ -26,11 +68,16 @@ struct AppInfo: Identifiable, Hashable {
     let url: URL
     let bundleID: String?
     let added: Date
+    let spokenNames: [String]
     let isBuiltIn: Bool
     var originalName: String { url.deletingPathExtension().lastPathComponent }
 
     func matches(_ queries: [String]) -> Bool {
-        queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) }
+        queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) || matchesSpokenName($0) }
+    }
+
+    func matchesSpokenName(_ query: String) -> Bool {
+        query.count >= 3 && spokenNames.contains { $0.contains(query) }
     }
 }
 
@@ -146,6 +193,7 @@ enum AppScanner {
         return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path),
                        bundleID: bundle?.bundleIdentifier,
                        added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast,
+                       spokenNames: RussianNames.variants(name, url.deletingPathExtension().lastPathComponent),
                        isBuiltIn: builtIn(path, identifier: bundle?.bundleIdentifier))
     }
 
