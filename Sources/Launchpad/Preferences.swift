@@ -83,6 +83,10 @@ final class Preferences {
     var autoGrid: Bool { didSet { defaults.set(autoGrid, forKey: "autoGrid") } }
     var columns: Int { didSet { defaults.set(columns, forKey: "columns") } }
     var rows: Int { didSet { defaults.set(rows, forKey: "rows") } }
+    var showNew: Bool { didSet { defaults.set(showNew, forKey: "showNew") } }
+    var clearNewOnLaunch: Bool { didSet { defaults.set(clearNewOnLaunch, forKey: "clearNewOnLaunch") } }
+    var newDays: Int { didSet { defaults.set(newDays, forKey: "newDays") } }
+    static let newDurations = [1, 3, 7, 14, 30]
     var showAppleBadge: Bool { didSet { defaults.set(showAppleBadge, forKey: "showAppleBadge") } }
     var iconSize: Double { didSet { defaults.set(iconSize, forKey: "iconSize") } }
 
@@ -97,6 +101,7 @@ final class Preferences {
             "columns": 7,
             "rows": 5,
             "iconSize": 88.0,
+            "showNew": true, "clearNewOnLaunch": true, "newDays": 7,
             "showAppleBadge": true,
         ])
         hotKey = HotKeyCombo(keyCode: UInt32(defaults.integer(forKey: "hotKeyCode")),
@@ -107,6 +112,10 @@ final class Preferences {
         autoGrid = defaults.bool(forKey: "autoGrid")
         columns = defaults.integer(forKey: "columns")
         rows = defaults.integer(forKey: "rows")
+        showNew = defaults.bool(forKey: "showNew")
+        clearNewOnLaunch = defaults.bool(forKey: "clearNewOnLaunch")
+        let days = defaults.integer(forKey: "newDays")
+        newDays = Self.newDurations.contains(days) ? days : 7
         showAppleBadge = defaults.bool(forKey: "showAppleBadge")
         iconSize = defaults.double(forKey: "iconSize")
     }

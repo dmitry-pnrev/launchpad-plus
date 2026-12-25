@@ -50,6 +50,19 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            Section("Новые приложения") {
+                Toggle("Показывать пометку NEW", isOn: $prefs.showNew)
+                Picker("Срок отображения", selection: $prefs.newDays) {
+                    ForEach(Preferences.newDurations, id: \.self) { days in
+                        Text(days == 1 ? "1 день" : days == 3 ? "3 дня" : "\(days) дней").tag(days)
+                    }
+                }.disabled(!prefs.showNew)
+                Toggle("Скрывать после первого запуска", isOn: $prefs.clearNewOnLaunch)
+                    .disabled(!prefs.showNew)
+                Text("Зелёная точка на папке означает, что внутри есть новое приложение.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Сортировка") {
                 Toggle("Распределять новые приложения по папкам", isOn: Bindable(store).sortNewApps)
                 Text("Только во вкладке «Все». Если категория неясна, значок останется на сетке.")

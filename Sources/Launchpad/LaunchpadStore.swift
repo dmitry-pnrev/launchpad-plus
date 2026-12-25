@@ -68,8 +68,87 @@ final class LaunchpadStore {
     private var usage: [String: AppUsage] = [:]
     var showingList: Bool { showHidden || order != .manual || !query.isEmpty }
 
+    // nil means this is the first inventory, including upgrades from older versions.
+    private var installations: [String: Installation]?
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var launchedBeforeScan = Set<String>()
+
+    func isNew(_ path: String, at now: Date = Date()) -> Bool {
+        guard Preferences.shared.showNew, let date = installations?[path]?.discovered else { return false }
+        return now.timeIntervalSince(date) < Double(Preferences.shared.newDays) * 86400
+    }
+
+    func dismissNew(_ path: String) {
+        guard installations?[path]?.discovered != nil else { return }
+        installations?[path]?.discovered = nil
+        saveInstallations()
+    }
+
+    func didLaunch(_ url: URL) {
+        guard Preferences.shared.clearNewOnLaunch else { return }
+        let path = url.resolvingSymlinksInPath().path
+        if installations?[path] == nil { launchedBeforeScan.insert(path) }
+        dismissNew(path)
+    }
+
+    private func inventory(_ scanned: [AppInfo], now: Date = Date()) {
+        let previous = installations ?? [:]
+        let knownIDs = Set(previous.values.compactMap(\.bundleID))
+        var next: [String: Installation] = [:]
+        for app in scanned {
+            if let old = previous[app.id], old.bundleID == app.bundleID || app.bundleID == nil || old.bundleID == nil {
+                next[app.id] = old
+            } else {
+                let known = app.bundleID.map(knownIDs.contains) ?? false
+                let fresh = installations != nil && !known && !launchedBeforeScan.contains(app.id)
+                next[app.id] = Installation(bundleID: app.bundleID, discovered: fresh ? now : nil)
+            }
+        }
+        launchedBeforeScan.removeAll()
+        if installations != next {
+            installations = next
+            saveInstallations()
+        } else { scheduleExpiry() }
+    }
+
+    private func saveInstallations() {
+        if persistsLayout, let installations, let data = try? JSONEncoder().encode(installations) {
+            UserDefaults.standard.set(data, forKey: "installations")
+            scheduleBackup()
+        }
+        scheduleExpiry()
+    }
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        let now = Date()
+        let duration = Double(Preferences.shared.newDays) * 86400
+        guard var records = installations else { return }
+        var delay: TimeInterval?
+        var changed = false
+        for (path, record) in records {
+            guard let date = record.discovered else { continue }
+            let remaining = duration - now.timeIntervalSince(date)
+            if remaining <= 0 {
+                records[path]?.discovered = nil
+                changed = true
+            } else { delay = min(delay ?? remaining, remaining) }
+        }
+        if changed {
+            installations = records
+            saveInstallations()
+            return
+        }
+        guard let delay else { return }
+        expiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(min(delay, 86400))) } catch { return }
+            self?.scheduleExpiry()
+        }
+    }
+
     func recordActivation(_ url: URL, at date: Date = Date()) {
         let path = url.resolvingSymlinksInPath().path
+        didLaunch(url)
         guard apps[path] != nil else { return }
         var item = usage[path] ?? AppUsage()
         item.count += 1
@@ -355,7 +434,8 @@ final class LaunchpadStore {
     private func snapshot() -> LauncherSnapshot {
         LauncherSnapshot(version: 1, layout: allEntries, tabs: tabs, hidden: hiddenApps.sorted(),
                          added: addedApps, usage: usage, settings: BackupSettings(.shared),
-                         choices: sortingChoices, automaticSorting: sortNewApps, hideBuiltIns: hideBuiltIns)
+                         choices: sortingChoices, automaticSorting: sortNewApps, hideBuiltIns: hideBuiltIns,
+                         installations: installations)
     }
 
     private func observeBackupSettings() {
@@ -364,6 +444,7 @@ final class LaunchpadStore {
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.scheduleBackup()
+                self?.scheduleExpiry()
                 self?.observeBackupSettings()
             }
         }
@@ -433,7 +514,10 @@ final class LaunchpadStore {
             persistChoices()
             usage = saved.usage
             UserDefaults.standard.set(statistics, forKey: "appUsage")
+            installations = saved.installations
+            UserDefaults.standard.removeObject(forKey: "installations")
             saved.settings.apply(to: .shared)
+            saveInstallations()
             reload()
             scheduleBackup()
         } catch { backupError = error.localizedDescription }
@@ -475,6 +559,9 @@ final class LaunchpadStore {
     init(persistsLayout: Bool = true) {
         self.persistsLayout = persistsLayout
         if persistsLayout {
+            if let data = UserDefaults.standard.data(forKey: "installations") {
+                installations = try? JSONDecoder().decode([String: Installation].self, from: data)
+            }
             hideBuiltIns = UserDefaults.standard.bool(forKey: "hideBuiltIns")
             sortingChoices = UserDefaults.standard.dictionary(forKey: "sortingChoices") as? [String: String] ?? [:]
             sortNewApps = UserDefaults.standard.bool(forKey: "sortNewApps")
@@ -502,7 +589,7 @@ final class LaunchpadStore {
 
     /// Rescans the disk and reconciles the saved layout: drops uninstalled apps, appends new ones.
     func reload() {
-        apply(Self.installedApps(added: addedApps, hidden: hiddenApps))
+        apply(Self.installedApps(added: addedApps))
     }
 
     @ObservationIgnored private var refreshGeneration = 0
@@ -516,9 +603,9 @@ final class LaunchpadStore {
         refreshState = manual ? .scanning : .idle
         refreshGeneration += 1
         let generation = refreshGeneration
-        let added = addedApps, hidden = hiddenApps
+        let added = addedApps
         DispatchQueue.global(qos: .userInitiated).async {
-            let scanned = Self.installedApps(added: added, hidden: hidden)
+            let scanned = Self.installedApps(added: added)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     // A newer refresh or a synchronous reload supersedes this one; never reshuffle mid-drag.
@@ -539,13 +626,15 @@ final class LaunchpadStore {
         }
     }
 
-    nonisolated private static func installedApps(added: [String], hidden: Set<String>) -> [AppInfo] {
+    nonisolated private static func installedApps(added: [String]) -> [AppInfo] {
         var seen = Set<String>()
         return (AppScanner.scan() + added.compactMap { AppScanner.app(at: URL(fileURLWithPath: $0)) })
-            .filter { !hidden.contains($0.id) && seen.insert($0.id).inserted }
+            .filter { seen.insert($0.id).inserted }
     }
 
-    private func apply(_ scanned: [AppInfo]) {
+    private func apply(_ all: [AppInfo], fullScan: Bool = true) {
+        if fullScan { inventory(all) }
+        let scanned = all.filter { !hiddenApps.contains($0.id) }
         refreshState = .idle
         if showHidden { refreshHidden() }
         refreshGeneration += 1 // results of any in-flight background scan are now stale
@@ -631,7 +720,7 @@ final class LaunchpadStore {
     func hide(_ app: AppInfo) {
         hiddenApps.insert(app.id)
         if openFolder?.apps == [app.id] { closeFolder() }
-        apply(apps.values.filter { $0.id != app.id } + filteredApps.values)
+        apply(apps.values.filter { $0.id != app.id } + filteredApps.values, fullScan: false)
     }
 
     func unhideAll() {
@@ -699,8 +788,9 @@ final class LaunchpadStore {
     func launch(_ app: AppInfo) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.openApplication(at: app.url, configuration: config) { _, error in
+        NSWorkspace.shared.openApplication(at: app.url, configuration: config) { [weak self] _, error in
             if let error { NSLog("Launch failed: \(error.localizedDescription)") }
+            else { Task { @MainActor in self?.didLaunch(app.url) } }
         }
         dismiss?()
     }

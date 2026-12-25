@@ -81,6 +81,11 @@ struct AppInfo: Identifiable, Hashable {
     }
 }
 
+struct Installation: Codable, Equatable {
+    let bundleID: String?
+    var discovered: Date?
+}
+
 struct Folder: Codable, Hashable {
     var id: UUID
     var name: String

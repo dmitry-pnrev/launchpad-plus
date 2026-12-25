@@ -364,7 +364,7 @@ struct SearchResults: View {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.cell.width), spacing: 0), count: layout.columns), spacing: 0) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, app in
-                        AppCell(app: app, iconSize: layout.iconSize, highlighted: index == store.selection)
+                        AppCell(store: store, app: app, iconSize: layout.iconSize, highlighted: index == store.selection)
                             .frame(width: layout.cell.width, height: layout.cell.height)
                             .contentShape(Rectangle())
                             .overlay(alignment: .topTrailing) {
@@ -600,7 +600,7 @@ struct EntryCell: View {
         switch entry {
         case .app(let path):
             if let app = store.apps[path] {
-                AppCell(app: app, iconSize: layout.iconSize, highlighted: false, mergeTarget: isTarget)
+                AppCell(store: store, app: app, iconSize: layout.iconSize, highlighted: false, mergeTarget: isTarget)
             }
         case .folder(let folder):
             FolderCell(store: store, folder: folder, iconSize: layout.iconSize, highlighted: isTarget,
@@ -640,6 +640,9 @@ struct AppMenu: View {
 
     var body: some View {
         Button("Открыть") { store.launch(app) }
+        if store.isNew(app.id) {
+            Button("Снять пометку NEW") { store.dismissNew(app.id) }
+        }
         Button("Показать в Finder") { store.showInFinder(app) }
         Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
         let groups = store.folderGroups(for: app.id)
@@ -683,6 +686,7 @@ struct AppMenu: View {
 // MARK: - Cells
 
 struct AppCell: View {
+    let store: LaunchpadStore
     let app: AppInfo
     let iconSize: CGFloat
     var highlighted = false
@@ -705,6 +709,16 @@ struct AppCell: View {
                     .interpolation(.high)
                     .frame(width: iconSize, height: iconSize)
                     .appleBadge(app, size: iconSize)
+                    .overlay(alignment: .topLeading) {
+                        if store.isNew(app.id) {
+                            Text("NEW").font(.system(size: iconSize < 60 ? 8 : 10, weight: .bold))
+                                .foregroundStyle(Color(red: 0.53, green: 1, blue: 0.66))
+                                .padding(.horizontal, 4).padding(.vertical, 2)
+                                .background(Color(red: 0.01, green: 0.23, blue: 0.12).opacity(0.94), in: Capsule())
+                                .accessibilityLabel("Новое приложение")
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .matched(matchID, in: morph)
                     .scaleEffect(mergeTarget ? 0.7 : (hovering ? 1.05 : 1))
             }
@@ -811,6 +825,14 @@ struct FolderCell: View {
                     Color.clear.frame(width: iconSize, height: iconSize)
                 } else {
                     FolderIcon(store: store, folder: folder, size: iconSize)
+                        .overlay(alignment: .topLeading) {
+                            if folder.apps.contains(where: { store.isNew($0) }) {
+                                Circle().fill(.green).frame(width: 11, height: 11)
+                                    .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1.5))
+                                    .shadow(radius: 2).allowsHitTesting(false)
+                                    .accessibilityLabel("Есть новые приложения")
+                            }
+                        }
                 }
             }
             .scaleEffect(highlighted ? 1.15 : (hovering ? 1.05 : 1))
@@ -900,7 +922,7 @@ struct FolderOverlay: View {
                         ForEach(folder.apps, id: \.self) { path in
                             if let app = store.apps[path] {
                                 let size = min(layout.iconSize, cell.width * 0.7)
-                                AppCell(app: app, iconSize: size, matchID: "app-" + path)
+                                AppCell(store: store, app: app, iconSize: size, matchID: "app-" + path)
                                     .wiggle(store.isEditing && store.drag?.id != path, seed: path)
                                     .opacity(store.drag?.id == path ? 0 : 1)
                                     .frame(width: cell.width, height: cell.height)
