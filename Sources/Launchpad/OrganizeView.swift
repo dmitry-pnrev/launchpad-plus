@@ -183,7 +183,7 @@ struct UndoToast: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            Text("Приложения распределены по папкам")
+            Text(store.undoMessage)
             Button("Отменить") {
                 withAnimation(.spring(duration: 0.4)) { store.undoOrganization() }
             }
@@ -196,7 +196,7 @@ struct UndoToast: View {
         .launchpadGlass(.regular, in: .capsule)
         .environment(\.colorScheme, .dark)
         .task {
-            try? await Task.sleep(for: .seconds(10))
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
             withAnimation { store.clearUndo() }
         }
     }

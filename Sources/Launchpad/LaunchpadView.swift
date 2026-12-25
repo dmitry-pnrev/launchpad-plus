@@ -17,11 +17,13 @@ struct LaunchpadView: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         // Like the original: a click on empty space first ends jiggle mode, then closes.
-                        if store.isEditing { withAnimation(.spring(duration: 0.3)) { store.isEditing = false } }
+                        if store.selecting { store.cancelSelection() }
+                        else if store.isEditing { withAnimation(.spring(duration: 0.3)) { store.isEditing = false } }
                         else { store.dismiss?() }
                     }
                     .contextMenu {
-                        if !store.showingList {
+                        if store.selecting { Button("Отменить выбор") { store.cancelSelection() } }
+                        else if !store.showingList {
                             Button("Новая папка") { store.createFolder() }
                             Button("Добавить приложение…") { store.chooseApps?() }
                             if store.activeTab == nil {
@@ -33,11 +35,18 @@ struct LaunchpadView: View {
                     }
 
                 VStack(spacing: 0) {
-                    SearchField(text: $store.query, focused: $searchFocused, focusRequest: store.searchFocusRequest)
-                        .padding(.top, layout.topInset)
-                        .frame(height: layout.topInset + 44, alignment: .bottom)
+                    if store.selecting {
+                        SelectionControls(store: store)
+                            .padding(.top, layout.topInset)
+                            .frame(height: layout.topInset + 84, alignment: .bottom)
+                    } else {
+                        SearchField(text: $store.query, focused: $searchFocused, focusRequest: store.searchFocusRequest)
+                            .padding(.top, layout.topInset)
+                            .frame(height: layout.topInset + 44, alignment: .bottom)
 
-                    OrderBar(store: store).frame(height: 40)
+                        OrderBar(store: store).frame(height: 40)
+
+                    }
 
                     Group {
                         if !store.showingList {
@@ -92,7 +101,7 @@ struct LaunchpadView: View {
                         .zIndex(4)
                 }
 
-                if !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
+                if !store.selecting && !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
                     TabBar(store: store)
                         .frame(width: min(CGFloat(100 + 125 * store.tabs.count), max(180, geo.size.width / 2 - 180)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -106,6 +115,9 @@ struct LaunchpadView: View {
 
                 HStack(spacing: 12) {
                     if !store.showingList {
+                        CircleButton(symbol: "checkmark.circle", help: "Выбрать приложения или папки (⌘ + клик)") {
+                            store.beginSelection()
+                        }
                         CircleButton(symbol: "folder.badge.plus", help: "Новая папка") {
                             store.createFolder()
                         }
@@ -125,7 +137,8 @@ struct LaunchpadView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(.trailing, 28)
                 .padding(.top, layout.topInset + 44 - 14 - 20)
-                .opacity(store.isShown && store.openFolderID == nil && !store.showingOrganizer ? 1 : 0)
+                .allowsHitTesting(!store.selecting)
+                .opacity(store.isShown && !store.selecting && store.openFolderID == nil && !store.showingOrganizer ? 1 : 0)
 
                 if let drag = store.drag {
                     DragGhost(store: store, drag: drag)
@@ -146,7 +159,7 @@ struct LaunchpadView: View {
             // Apps dragged in from Finder join the grid, wherever they live on disk.
             .dropDestination(for: URL.self) { urls, _ in
                 let apps = urls.filter { $0.pathExtension == "app" }
-                guard !store.showHidden, !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
+                guard !store.selecting, !store.showHidden, !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
                 store.query = ""
                 withAnimation(.spring(duration: 0.35)) { _ = store.addApps(apps) }
                 return true
@@ -421,6 +434,28 @@ struct PageView: View {
     }
 }
 
+private struct SelectionControls: View {
+    @Bindable var store: LaunchpadStore
+
+    var body: some View {
+        VStack(spacing: 8) {
+            TextField("Название папки", text: $store.groupName)
+                .textFieldStyle(.roundedBorder).frame(width: 260)
+            HStack(spacing: 14) {
+                Text(store.marked.isEmpty ? "Выберите приложения или папки" : "Выбрано: \(store.marked.count)")
+                    .foregroundStyle(.white)
+                Button("Отмена") { store.cancelSelection() }.buttonStyle(.glass)
+                Button(store.selectingFolders == true ? "Объединить" : "Создать папку") {
+                    store.groupMarked()
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(store.marked.count < 2)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
 struct EntryCell: View {
     let store: LaunchpadStore
     let entry: LayoutEntry
@@ -429,19 +464,41 @@ struct EntryCell: View {
     var body: some View {
         let isTarget = store.folderTargetID == entry.id
         let isDragged = store.drag?.id == entry.id
+        let selectable = store.selectingFolders.map { $0 == (entry.folder != nil) } ?? true
+        let checked = store.marked.contains(entry.id)
         content(isTarget: isTarget)
             .wiggle(store.isEditing && !isDragged, seed: entry.id)
-            .opacity(isDragged ? 0 : 1) // the floating copy stands in while dragging
+            .opacity(isDragged ? 0 : selectable ? 1 : 0.35) // the floating copy stands in while dragging
             .frame(width: layout.cell.width, height: layout.cell.height)
+            .overlay {
+                if store.selecting && selectable {
+                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.accentColor)
+                        .background(.black.opacity(0.35), in: Circle())
+                        .offset(x: layout.iconSize * 0.37, y: -layout.iconSize * 0.45)
+                        .allowsHitTesting(false)
+                }
+            }
             // Where the dragged icon will land when released.
             .overlay { if isDragged && store.folderTargetID == nil { LandingSlot(iconSize: layout.iconSize) } }
             .contentShape(Rectangle())
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                guard !store.selecting else { return }
                 withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
             })
             .arrangeGesture(store, id: entry.id, source: .grid, iconSize: layout.iconSize, activate: open)
             .reportsFrame(LaunchpadStore.frameKey(entry.id, inFolder: false), to: store)
-            .contextMenu { menu }
+            .contextMenu {
+                if selectable {
+                    Button(checked ? "Снять выделение" : "Выбрать") { store.mark(entry) }
+                    if checked && store.marked.count >= 2 {
+                        Button(store.selectingFolders == true ? "Объединить" : "Создать папку") { store.groupMarked() }
+                    }
+                }
+                if !store.selecting { Divider(); menu }
+            }
     }
 
     @ViewBuilder
@@ -458,6 +515,10 @@ struct EntryCell: View {
     }
 
     private func open() {
+        if store.selecting {
+            store.mark(entry)
+            return
+        }
         switch entry {
         case .app(let path):
             if let app = store.apps[path] { store.launch(app) }

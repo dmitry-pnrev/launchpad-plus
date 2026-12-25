@@ -223,10 +223,7 @@ extension LaunchpadStore {
 extension View {
     /// Reports this cell's frame so the drag engine can hit-test it.
     func reportsFrame(_ key: String, to store: LaunchpadStore) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(launchpadSpace)) } action: { frame in
-            store.cellFrames[key] = frame
-        }
-        .onDisappear { store.cellFrames[key] = nil }
+        modifier(CellFrameReporter(key: key, store: store))
     }
 
     /// One recognizer owns the press so small pointer movements cannot fall between tap and drag.
@@ -236,6 +233,7 @@ extension View {
         return simultaneousGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named(launchpadSpace))
                 .onChanged { value in
+                    guard !store.selecting else { return }
                     guard store.drag != nil || hypot(value.translation.width, value.translation.height) >= threshold else { return }
                     store.beginDrag(id, source: source, at: value.startLocation, iconSize: iconSize)
                     store.updateDrag(to: value.location)
@@ -254,6 +252,34 @@ extension View {
     func wiggle(_ active: Bool, seed: String) -> some View {
         modifier(Wiggle(active: active, seed: seed))
     }
+}
+
+private struct CellFrameReporter: ViewModifier {
+    let key: String
+    let store: LaunchpadStore
+    @State private var last: CellPosition?
+
+    func body(content: Content) -> some View {
+        // The occupant can change without moving the slot. A departing cell must
+        // not erase the position already reported by a different slot.
+        content.onGeometryChange(for: CellPosition.self) {
+            CellPosition(key: key, frame: $0.frame(in: .named(launchpadSpace)))
+        } action: { new in
+            clearPosition()
+            last = new
+            store.cellFrames[new.key] = new.frame
+        }
+        .onDisappear { clearPosition() }
+    }
+
+    private func clearPosition() {
+        if let last, store.cellFrames[last.key] == last.frame { store.cellFrames[last.key] = nil }
+    }
+}
+
+private struct CellPosition: Equatable {
+    let key: String
+    let frame: CGRect
 }
 
 private struct Wiggle: ViewModifier {

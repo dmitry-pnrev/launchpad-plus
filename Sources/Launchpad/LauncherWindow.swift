@@ -4,6 +4,31 @@ import Carbon.HIToolbox
 import UniformTypeIdentifiers
 
 final class LauncherPanel: NSPanel {
+    weak var store: LaunchpadStore?
+    private var selectingClick = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            selectingClick = false
+            if event.modifierFlags.contains(.command), let store, store.isShown,
+               !store.showingList, store.openFolderID == nil, !store.showingOrganizer,
+               store.tabDraft == nil, store.drag == nil, let contentView {
+                let location = contentView.convert(event.locationInWindow, from: nil)
+                let point = CGPoint(x: location.x, y: contentView.isFlipped ? location.y : contentView.bounds.height - location.y)
+                if let entry = store.page(store.currentPage).first(where: {
+                    store.cellFrames[LaunchpadStore.frameKey($0.id, inFolder: false)]?.contains(point) == true
+                }) {
+                    selectingClick = true
+                    store.mark(entry)
+                    return
+                }
+            }
+        }
+        if selectingClick && event.type == .leftMouseDragged { return }
+        if selectingClick && event.type == .leftMouseUp { selectingClick = false; return }
+        super.sendEvent(event)
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
@@ -26,6 +51,7 @@ final class LauncherController {
         self.store = store
         panel = LauncherPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                               backing: .buffered, defer: false)
+        panel.store = store
         // Sit just under the Dock so it stays visible, like the original Launchpad.
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -114,6 +140,7 @@ final class LauncherController {
         removeMonitors()
         store.tabDraft = nil
         store.cancelDrag()
+        store.cancelSelection()
         if store.showHidden { store.toggleHidden() }
         store.isEditing = false
         store.closeFolder()
@@ -160,7 +187,7 @@ final class LauncherController {
         } as Any)
         // Holding Option jiggles the icons, like the original Launchpad.
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            guard let self, event.window === self.panel, !self.store.editingFolderName else { return event }
+            guard let self, event.window === self.panel, !self.store.editingFolderName, !self.store.selecting else { return event }
             let option = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option
             if option != self.optionJiggle, self.store.drag == nil {
                 self.optionJiggle = option
@@ -183,6 +210,17 @@ final class LauncherController {
         if store.tabDraft != nil {
             if Int(event.keyCode) == kVK_Escape { store.tabDraft = nil; return true }
             return false
+        }
+        if store.selecting {
+            switch Int(event.keyCode) {
+            case kVK_Escape: store.cancelSelection()
+            case kVK_Return, kVK_ANSI_KeypadEnter: store.groupMarked()
+            case kVK_LeftArrow, kVK_RightArrow:
+                guard !(panel.firstResponder is NSText) else { return false }
+                store.goToPage(store.currentPage + (Int(event.keyCode) == kVK_LeftArrow ? -1 : 1))
+            default: return false
+            }
+            return true
         }
         let searching = store.showingList
         let columns = store.gridColumns

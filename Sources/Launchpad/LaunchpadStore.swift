@@ -87,6 +87,7 @@ final class LaunchpadStore {
 
     func switchTab(_ id: UUID?) {
         guard drag == nil, openFolderID == nil, !showingOrganizer else { return }
+        cancelSelection()
         tabIndex = tabs.firstIndex { $0.id == id }
         query = ""
         currentPage = 0
@@ -391,6 +392,7 @@ final class LaunchpadStore {
             }
         }
         if changed { saveTabs() }
+        if selecting { marked.formIntersection(entries.map(\.id)) }
         currentPage = min(currentPage, pageCount - 1)
     }
 
@@ -418,6 +420,7 @@ final class LaunchpadStore {
         let excluded = activeTab.map { unavailablePaths(for: $0.id) } ?? []
         let ids = urls.compactMap { AppScanner.app(at: $0)?.id }.filter { $0 != me && !excluded.contains($0) }
         guard !ids.isEmpty else { return [] }
+        cancelSelection()
         hiddenApps.subtract(ids)
         let scanned = Set(AppScanner.scan().map(\.id))
         for id in ids where !scanned.contains(id) && !addedApps.contains(id) { addedApps.append(id) }
@@ -500,6 +503,57 @@ final class LaunchpadStore {
 
     func goToPage(_ page: Int) {
         currentPage = max(0, min(pageCount - 1, page))
+    }
+
+    // Selection belongs to the current manual layout, including its off-screen pages.
+    private(set) var selecting = false
+    private(set) var marked: Set<String> = []
+    var groupName = ""
+    var selectingFolders: Bool? {
+        marked.first.map { $0.hasPrefix("folder:") }
+    }
+
+    func beginSelection() {
+        guard !showingList, drag == nil, openFolderID == nil, !showingOrganizer, tabDraft == nil else { return }
+        clearUndo()
+        isEditing = false
+        selecting = true
+    }
+
+    func cancelSelection() {
+        selecting = false
+        marked.removeAll()
+        groupName = ""
+    }
+
+    func mark(_ entry: LayoutEntry) {
+        if !selecting { beginSelection() }
+        guard selecting, entries.contains(where: { $0.id == entry.id }),
+              selectingFolders == nil || selectingFolders == (entry.folder != nil) else { return }
+        if !marked.insert(entry.id).inserted { marked.remove(entry.id) }
+    }
+
+    func groupMarked() {
+        guard selecting, marked.count >= 2, !showingList, openFolderID == nil,
+              let first = entries.firstIndex(where: { marked.contains($0.id) }) else { return }
+        let selected = entries.filter { marked.contains($0.id) }
+        guard selected.count == marked.count,
+              selected.allSatisfy({ ($0.folder != nil) == selectingFolders }) else { return }
+        var seen = Set<String>()
+        let paths = selected.flatMap { $0.folder?.apps ?? [$0.id] }.filter { seen.insert($0).inserted }
+        guard !paths.isEmpty else { return }
+        let title = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = Folder(id: UUID(), name: title.isEmpty ? "Новая папка" : title, apps: paths)
+        var updated = entries.filter { !marked.contains($0.id) }
+        updated.insert(.folder(folder), at: first)
+        undoSnapshot = entries
+        undoMessage = selectingFolders == true ? "Папки объединены" : "Папка создана"
+        entries = updated
+        undoResult = entries
+        cancelSelection()
+        currentPage = first / perPage
+        swipeOffset = 0
+        save()
     }
 
     // MARK: Arranging
@@ -600,11 +654,15 @@ final class LaunchpadStore {
 
     // MARK: Organize assistant
 
-    private(set) var undoEntries: [LayoutEntry]?
+    private(set) var undoMessage = "Приложения распределены по папкам"
+    private var undoResult: [LayoutEntry]?
+    private var undoSnapshot: [LayoutEntry]?
+    var undoEntries: [LayoutEntry]? { undoResult == entries ? undoSnapshot : nil }
 
     /// Replaces the layout with the given folders, then every remaining app alphabetically.
     func applyOrganization(_ plan: [Folder], keepExistingFolders: Bool) {
-        undoEntries = entries
+        undoMessage = "Приложения распределены по папкам"
+        undoSnapshot = entries
         var folders: [Folder] = keepExistingFolders ? entries.compactMap(\.folder) : []
         let planned = Set(plan.flatMap(\.apps))
         for i in folders.indices { folders[i].apps.removeAll { planned.contains($0) } }
@@ -621,6 +679,7 @@ final class LaunchpadStore {
         let loose = apps.values.filter { !inFolders.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         entries = folders.map { .folder($0) } + loose.map { .app($0.id) }
+        undoResult = entries
         currentPage = 0
         save()
     }
@@ -628,12 +687,13 @@ final class LaunchpadStore {
     func undoOrganization() {
         guard let previous = undoEntries else { return }
         entries = previous
-        undoEntries = nil
+        clearUndo()
+        currentPage = min(currentPage, pageCount - 1)
         reload()
         save()
     }
 
-    func clearUndo() { undoEntries = nil }
+    func clearUndo() { undoSnapshot = nil; undoResult = nil }
 
     func ungroup(_ folderID: UUID) {
         guard let i = entries.firstIndex(where: { $0.folder?.id == folderID }), let folder = entries[i].folder else { return }
