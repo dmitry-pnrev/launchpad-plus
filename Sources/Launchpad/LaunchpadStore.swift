@@ -21,6 +21,7 @@ final class LaunchpadStore {
         usage[path] = item
         if persistsLayout, let data = try? JSONEncoder().encode(usage) {
             UserDefaults.standard.set(data, forKey: "appUsage")
+            if date.timeIntervalSince(backups.first?.date ?? .distantPast) >= 3600 { scheduleBackup() }
         }
     }
 
@@ -128,6 +129,7 @@ final class LaunchpadStore {
     }
 
     func deleteTab(_ id: UUID) {
+        if persistsLayout && !backupNow() { return }
         let next = activeTab?.id == id ? nil : activeTab?.id
         tabDraft = nil
         tabIndex = nil
@@ -209,6 +211,7 @@ final class LaunchpadStore {
 
     private func saveTabs() {
         guard persistsLayout else { return }
+        scheduleBackup()
         do { try JSONEncoder().encode(tabs).write(to: tabsURL, options: .atomic) }
         catch { NSLog("Could not save tabs: %@", error.localizedDescription) }
     }
@@ -251,11 +254,11 @@ final class LaunchpadStore {
 
     /// Apps the user chose to hide from the grid and search.
     private(set) var hiddenApps: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "hiddenApps") ?? []) {
-        didSet { UserDefaults.standard.set(Array(hiddenApps), forKey: "hiddenApps") }
+        didSet { UserDefaults.standard.set(Array(hiddenApps), forKey: "hiddenApps"); scheduleBackup() }
     }
     /// Apps outside the scanned folders that the user added from Finder (see `addApps`).
     private(set) var addedApps: [String] = UserDefaults.standard.stringArray(forKey: "addedApps") ?? [] {
-        didSet { UserDefaults.standard.set(addedApps, forKey: "addedApps") }
+        didSet { UserDefaults.standard.set(addedApps, forKey: "addedApps"); scheduleBackup() }
     }
     var editingFolderName = false
     var showingOrganizer = false
@@ -270,6 +273,97 @@ final class LaunchpadStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("layout.json")
     }()
+
+    // MARK: Local recovery points
+
+    private var archive: BackupArchive {
+        BackupArchive(directory: layoutURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true))
+    }
+    private(set) var backups: [BackupFile] = []
+    private(set) var backupError: String?
+    @ObservationIgnored private var pendingBackup: Task<Void, Never>?
+
+    private func snapshot() -> LauncherSnapshot {
+        LauncherSnapshot(version: 1, layout: allEntries, tabs: tabs, hidden: hiddenApps.sorted(),
+                         added: addedApps, usage: usage, settings: BackupSettings(.shared))
+    }
+
+    private func observeBackupSettings() {
+        withObservationTracking {
+            _ = BackupSettings(.shared)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.scheduleBackup()
+                self?.observeBackupSettings()
+            }
+        }
+    }
+
+    private func scheduleBackup() {
+        guard persistsLayout else { return }
+        pendingBackup?.cancel()
+        pendingBackup = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.backupNow()
+        }
+    }
+
+    @discardableResult
+    func backupNow(force: Bool = false) -> Bool {
+        guard persistsLayout else { return false }
+        pendingBackup?.cancel()
+        pendingBackup = nil
+        do {
+            backups = try archive.write(snapshot(), force: force)
+            backupError = nil
+            return true
+        } catch {
+            backupError = error.localizedDescription
+            return false
+        }
+    }
+
+    func showBackupDirectory() {
+        do {
+            backups = try archive.files()
+            NSWorkspace.shared.open(archive.directory)
+        } catch { backupError = error.localizedDescription }
+    }
+
+    func restoreBackup(_ file: BackupFile) {
+        guard persistsLayout, drag == nil else { return }
+        do {
+            let saved = try archive.read(file)
+            let encoder = JSONEncoder()
+            let grid = try encoder.encode(saved.layout)
+            let tabData = try encoder.encode(saved.tabs)
+            let statistics = try encoder.encode(saved.usage)
+            let previous = try encoder.encode(allEntries)
+            guard backupNow(force: true) else { return }
+            try grid.write(to: layoutURL, options: .atomic)
+            do { try tabData.write(to: tabsURL, options: .atomic) }
+            catch {
+                do { try previous.write(to: layoutURL, options: .atomic) }
+                catch { throw BackupError.rollback }
+                throw error
+            }
+            openFolderID = nil
+            showingOrganizer = false
+            tabDraft = nil
+            showHidden = false
+            switchTab(nil)
+            setOrder(.manual)
+            allEntries = saved.layout
+            tabs = saved.tabs
+            hiddenApps = Set(saved.hidden)
+            addedApps = saved.added
+            usage = saved.usage
+            UserDefaults.standard.set(statistics, forKey: "appUsage")
+            saved.settings.apply(to: .shared)
+            reload()
+            scheduleBackup()
+        } catch { backupError = error.localizedDescription }
+    }
 
     /// Grid size for the current screen (see `GridLayout.fittingGrid`).
     private(set) var gridColumns = 7
@@ -317,9 +411,14 @@ final class LaunchpadStore {
         if let data = try? Data(contentsOf: layoutURL),
            let saved = try? JSONDecoder().decode([LayoutEntry].self, from: data) {
             entries = saved
+            if persistsLayout { backupNow() }
         }
         reload()
-        if persistsLayout { IconCache.shared.prewarm(apps.keys.sorted()) }
+        if persistsLayout {
+            backupNow()
+            observeBackupSettings()
+            IconCache.shared.prewarm(apps.keys.sorted())
+        }
     }
 
     /// Rescans the disk and reconciles the saved layout: drops uninstalled apps, appends new ones.
@@ -423,6 +522,7 @@ final class LaunchpadStore {
 
     private func saveMain() {
         guard persistsLayout, let data = try? JSONEncoder().encode(allEntries) else { return }
+        scheduleBackup()
         try? data.write(to: layoutURL, options: .atomic)
     }
 
@@ -458,6 +558,7 @@ final class LaunchpadStore {
     }
 
     func resetLayout() {
+        if persistsLayout && !backupNow() { return }
         allEntries = []
         openFolderID = nil
         currentPage = 0

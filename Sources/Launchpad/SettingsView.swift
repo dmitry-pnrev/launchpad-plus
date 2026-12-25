@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Bindable private var prefs = Preferences.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var showBackups = false
 
     var body: some View {
         Form {
@@ -42,6 +43,18 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Резервные копии") {
+                HStack {
+                    if let error = store.backupError {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    } else if let last = store.backups.first {
+                        Text("Последняя копия — \(last.title)").font(.caption)
+                    } else { Text("Копий пока нет") }
+                    Spacer()
+                    Button("Управление…") { showBackups = true }
+                }
+            }
+
             Section("Основные") {
                 Toggle("Открывать при входе в систему", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
@@ -58,8 +71,8 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 560, height: 610)
+        .sheet(isPresented: $showBackups) { BackupPanel(store: store) }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

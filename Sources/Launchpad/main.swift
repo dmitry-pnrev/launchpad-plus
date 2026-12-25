@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launcher.hide()
     }
 
+    func applicationWillTerminate(_ notification: Notification) { store.backupNow() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // MARK: Preferences
