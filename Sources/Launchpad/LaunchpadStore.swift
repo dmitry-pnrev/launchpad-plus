@@ -6,7 +6,85 @@ import Observation
 @MainActor @Observable
 final class LaunchpadStore {
     private(set) var apps: [String: AppInfo] = [:]
-    private(set) var entries: [LayoutEntry] = []
+    private var allEntries: [LayoutEntry] = []
+    private(set) var tabs: [LauncherTab] = []
+    private var tabIndex: Int?
+    var activeTab: LauncherTab? { tabIndex.map { tabs[$0] } }
+    var tabDraft: TabDraft?
+    @ObservationIgnored var overTabBar = false
+    private(set) var entries: [LayoutEntry] {
+        get { activeTab?.entries ?? allEntries }
+        set {
+            if let tabIndex { tabs[tabIndex].entries = newValue }
+            else { allEntries = newValue }
+        }
+    }
+
+    private var tabsURL: URL { layoutURL.deletingLastPathComponent().appendingPathComponent("tabs.json") }
+
+    func switchTab(_ id: UUID?) {
+        guard drag == nil, openFolderID == nil, !showingOrganizer else { return }
+        tabIndex = tabs.firstIndex { $0.id == id }
+        query = ""
+        currentPage = 0
+        swipeOffset = 0
+        isEditing = false
+        clearUndo()
+    }
+
+    func editTab(_ tab: LauncherTab?) {
+        guard drag == nil, openFolderID == nil, !showingOrganizer else { return }
+        tabDraft = TabDraft(tab: tab, paths: tab?.paths ?? [])
+    }
+
+    func validTabName(_ name: String, except id: UUID?) -> Bool {
+        !name.isEmpty && name.localizedCaseInsensitiveCompare("Все") != .orderedSame &&
+            !tabs.contains { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    func commitTab(name: String, paths: Set<String>, id: UUID?) {
+        guard validTabName(name, except: id) else { return }
+        let index = tabs.firstIndex { $0.id == id }
+        if id != nil && index == nil { return }
+        var tab = index.map { tabs[$0] } ?? LauncherTab(id: UUID(), name: name, entries: [])
+        tab.name = name
+        let available = paths.intersection(apps.keys)
+        let additions = available.subtracting(tab.paths).compactMap { apps[$0] }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        tab.entries = tab.entries.compactMap { entry in
+            guard var folder = entry.folder else { return available.contains(entry.id) ? entry : nil }
+            folder.apps.removeAll { !available.contains($0) }
+            return folder.apps.isEmpty ? nil : .folder(folder)
+        }
+        tab.entries += additions.map { .app($0.id) }
+        if let index { tabs[index] = tab } else { tabs.append(tab) }
+        tabDraft = nil
+        switchTab(tab.id)
+        saveTabs()
+    }
+
+    func deleteTab(_ id: UUID) {
+        let next = activeTab?.id == id ? nil : activeTab?.id
+        tabDraft = nil
+        tabIndex = nil
+        tabs.removeAll { $0.id == id }
+        switchTab(next)
+        saveTabs()
+    }
+
+    func addToTab(_ path: String, id: UUID) {
+        guard apps[path] != nil, let i = tabs.firstIndex(where: { $0.id == id }),
+              !tabs[i].paths.contains(path) else { return }
+        tabs[i].entries.append(.app(path))
+        saveTabs()
+    }
+
+    private func saveTabs() {
+        guard persistsLayout else { return }
+        do { try JSONEncoder().encode(tabs).write(to: tabsURL, options: .atomic) }
+        catch { NSLog("Could not save tabs: %@", error.localizedDescription) }
+    }
+
 
     // Transient UI state
     var query = "" { didSet { if query != oldValue { selection = 0 } } }
@@ -100,6 +178,10 @@ final class LaunchpadStore {
 
     init(persistsLayout: Bool = true) {
         self.persistsLayout = persistsLayout
+        if persistsLayout, let data = try? Data(contentsOf: tabsURL),
+           let saved = try? JSONDecoder().decode([LauncherTab].self, from: data) {
+            tabs = saved
+        }
         if let data = try? Data(contentsOf: layoutURL),
            let saved = try? JSONDecoder().decode([LayoutEntry].self, from: data) {
             entries = saved
@@ -144,25 +226,39 @@ final class LaunchpadStore {
         refreshGeneration += 1 // results of any in-flight background scan are now stale
         apps = Dictionary(scanned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
-        var placed = Set<String>()
-        var reconciled: [LayoutEntry] = []
-        for entry in entries {
-            switch entry {
-            case .app(let path):
-                if apps[path] != nil, placed.insert(path).inserted { reconciled.append(entry) }
-            case .folder(var folder):
-                folder.apps = folder.apps.filter { apps[$0] != nil && placed.insert($0).inserted }
-                if !folder.apps.isEmpty { reconciled.append(.folder(folder)) }
+        func reconcile(_ layout: [LayoutEntry], includeNew: Bool) -> [LayoutEntry] {
+            var placed = Set<String>()
+            var reconciled: [LayoutEntry] = []
+            for entry in layout {
+                switch entry {
+                case .app(let path):
+                    if apps[path] != nil, placed.insert(path).inserted { reconciled.append(entry) }
+                case .folder(var folder):
+                    folder.apps = folder.apps.filter { apps[$0] != nil && placed.insert($0).inserted }
+                    if !folder.apps.isEmpty || folder.id == openFolderID { reconciled.append(.folder(folder)) }
+                }
+            }
+            if includeNew {
+                let newApps = scanned.filter { !placed.contains($0.id) }
+                    .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                reconciled += newApps.map { .app($0.id) }
+            }
+            return reconciled
+        }
+        let main = reconcile(allEntries, includeNew: true)
+        if main != allEntries {
+            allEntries = main
+            saveMain()
+        }
+        var changed = false
+        for i in tabs.indices {
+            let updated = reconcile(tabs[i].entries, includeNew: false)
+            if updated != tabs[i].entries {
+                tabs[i].entries = updated
+                changed = true
             }
         }
-        let newApps = scanned.filter { !placed.contains($0.id) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        reconciled += newApps.map { .app($0.id) }
-
-        if reconciled != entries {
-            entries = reconciled
-            save()
-        }
+        if changed { saveTabs() }
         currentPage = min(currentPage, pageCount - 1)
     }
 
@@ -174,7 +270,11 @@ final class LaunchpadStore {
     }
 
     func save() {
-        guard persistsLayout, let data = try? JSONEncoder().encode(entries) else { return }
+        if tabIndex != nil { saveTabs() } else { saveMain() }
+    }
+
+    private func saveMain() {
+        guard persistsLayout, let data = try? JSONEncoder().encode(allEntries) else { return }
         try? data.write(to: layoutURL, options: .atomic)
     }
 
@@ -189,6 +289,7 @@ final class LaunchpadStore {
         let scanned = Set(AppScanner.scan().map(\.id))
         for id in ids where !scanned.contains(id) && !addedApps.contains(id) { addedApps.append(id) }
         reload()
+        if let tab = activeTab { for id in ids { addToTab(id, id: tab.id) } }
         if let last = ids.last,
            let index = entries.firstIndex(where: { $0.id == last || $0.folder?.apps.contains(last) == true }) {
             currentPage = index / perPage
@@ -207,11 +308,11 @@ final class LaunchpadStore {
     }
 
     func resetLayout() {
-        entries = []
+        allEntries = []
         openFolderID = nil
         currentPage = 0
         reload()
-        save()
+        saveMain()
     }
 
     // MARK: Search

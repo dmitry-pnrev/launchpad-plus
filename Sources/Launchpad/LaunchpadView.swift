@@ -23,7 +23,9 @@ struct LaunchpadView: View {
                     .contextMenu {
                         Button("New Folder") { store.createFolder() }
                         Button("Add Application…") { store.chooseApps?() }
-                        Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
+                        if store.activeTab == nil {
+                            Button("Organize Apps…") { withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true } }
+                        }
                         Divider()
                         Button("Settings…") { store.openSettings?() }
                     }
@@ -35,7 +37,12 @@ struct LaunchpadView: View {
 
                     Group {
                         if store.query.isEmpty {
-                            PagedGrid(store: store, layout: layout, width: geo.size.width)
+                            if let tab = store.activeTab, tab.entries.isEmpty {
+                                Button("Выбрать приложения") { store.editTab(tab) }.buttonStyle(.glass)
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                PagedGrid(store: store, layout: layout, width: geo.size.width)
+                            }
                         } else {
                             SearchResults(store: store, layout: layout)
                         }
@@ -80,12 +87,26 @@ struct LaunchpadView: View {
                         .zIndex(4)
                 }
 
+                if store.openFolderID == nil && !store.showingOrganizer {
+                    TabBar(store: store)
+                        .frame(width: min(CGFloat(100 + 125 * store.tabs.count), max(180, geo.size.width / 2 - 180)))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.leading, 28).padding(.top, layout.topInset + 3)
+                        .opacity(store.isShown ? 1 : 0)
+                }
+
+                if let draft = store.tabDraft {
+                    TabEditor(store: store, draft: draft).id(draft.id).zIndex(8)
+                }
+
                 HStack(spacing: 12) {
                     CircleButton(symbol: "folder.badge.plus", help: "New Folder") {
                         store.createFolder()
                     }
-                    CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
-                        withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                    if store.activeTab == nil {
+                        CircleButton(symbol: "wand.and.sparkles", help: "Organize Apps") {
+                            withAnimation(.spring(duration: 0.35)) { store.showingOrganizer = true }
+                        }
                     }
                     CircleButton(symbol: "gearshape.fill", help: "Settings") { store.openSettings?() }
                 }
@@ -114,7 +135,7 @@ struct LaunchpadView: View {
             // Apps dragged in from Finder join the grid, wherever they live on disk.
             .dropDestination(for: URL.self) { urls, _ in
                 let apps = urls.filter { $0.pathExtension == "app" }
-                guard !apps.isEmpty, store.openFolderID == nil, !store.showingOrganizer else { return false }
+                guard !apps.isEmpty, store.tabDraft == nil, store.openFolderID == nil, !store.showingOrganizer else { return false }
                 store.query = ""
                 withAnimation(.spring(duration: 0.35)) { _ = store.addApps(apps) }
                 return true
@@ -440,6 +461,19 @@ struct AppMenu: View {
     var body: some View {
         Button("Open") { store.launch(app) }
         Button("Show in Finder") { store.showInFinder(app) }
+        if !store.tabs.isEmpty {
+            Menu("Добавить во вкладку") {
+                ForEach(store.tabs) { tab in
+                    Button(tab.name) { store.addToTab(app.id, id: tab.id) }
+                        .disabled(tab.paths.contains(app.id))
+                }
+            }
+        }
+        if let tab = store.activeTab, tab.paths.contains(app.id), folderID == nil {
+            Button("Убрать из вкладки") {
+                store.commitTab(name: tab.name, paths: tab.paths.subtracting([app.id]), id: tab.id)
+            }
+        }
         Button("Hide from Launchpad") { withAnimation(.spring(duration: 0.3)) { store.hide(app) } }
         if folderID == nil && store.index(of: app.id) != nil {
             Button("New Folder with “\(app.name)”") {

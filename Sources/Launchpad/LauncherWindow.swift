@@ -112,6 +112,7 @@ final class LauncherController {
         guard panel.isVisible, !hiding else { return }
         hiding = true
         removeMonitors()
+        store.tabDraft = nil
         store.cancelDrag()
         store.isEditing = false
         store.closeFolder()
@@ -178,6 +179,10 @@ final class LauncherController {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        if store.tabDraft != nil {
+            if Int(event.keyCode) == kVK_Escape { store.tabDraft = nil; return true }
+            return false
+        }
         let searching = !store.query.isEmpty
         let columns = store.gridColumns
         switch Int(event.keyCode) {
@@ -238,7 +243,7 @@ final class LauncherController {
     }
 
     private func handleScroll(_ event: NSEvent) -> Bool {
-        guard store.query.isEmpty, store.openFolderID == nil, !store.showingOrganizer else { return false }
+        guard store.tabDraft == nil, !store.overTabBar, store.query.isEmpty, store.openFolderID == nil, !store.showingOrganizer else { return false }
         let width = panel.frame.width
         if event.hasPreciseScrollingDeltas {
             // Trackpad: follow the fingers, then snap to a page.
