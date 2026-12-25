@@ -68,6 +68,7 @@ struct LaunchpadView: View {
                         .opacity(!store.showingList && store.pageCount > 1 ? 1 : 0)
                         .frame(height: layout.bottomInset)
                 }
+                .allowsHitTesting(store.openFolderID == nil)
                 .scaleEffect(store.isShown ? 1 : 1.06)
                 .opacity(store.isShown ? 1 : 0)
                 // Keep the desktop blur and grid intact. Only the organizer needs a second backdrop.
@@ -450,6 +451,11 @@ final class GridClip: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard store?.openFolderID == nil else { return nil }
+        return super.hitTest(point)
+    }
+
     func configure(_ layout: GridLayout, count: Int) {
         guard let store else { return }
         let size = layout.gridSize
@@ -487,6 +493,10 @@ final class GridClip: NSView {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var gridHoverEnabled = true
+}
+
 /// All pages side by side. Split out from PagedGrid so swipe offsets don't re-render the icons.
 private struct PageStrip: View {
     let store: LaunchpadStore
@@ -501,6 +511,9 @@ private struct PageStrip: View {
                     .geometryGroup()
             }
         }
+        // This strip is hosted separately from the folder overlay.
+        .allowsHitTesting(store.openFolderID == nil)
+        .environment(\.gridHoverEnabled, store.openFolderID == nil)
     }
 }
 
@@ -692,6 +705,7 @@ struct AppCell: View {
     var highlighted = false
     var mergeTarget = false
     var matchID: String? = nil
+    @Environment(\.gridHoverEnabled) private var hoverEnabled
     @State private var hovering = false
     @Environment(\.launchpadNamespace) private var morph
 
@@ -720,7 +734,7 @@ struct AppCell: View {
                         }
                     }
                     .matched(matchID, in: morph)
-                    .scaleEffect(mergeTarget ? 0.7 : (hovering ? 1.05 : 1))
+                    .scaleEffect(mergeTarget ? 0.7 : (hoverEnabled && hovering ? 1.05 : 1))
             }
             .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(app.name)
@@ -738,7 +752,11 @@ struct AppCell: View {
                 RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.18))
             }
         }
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onHover { h in
+            guard hoverEnabled else { return }
+            withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+        }
         .animation(.spring(duration: 0.25), value: mergeTarget)
     }
 }
@@ -815,6 +833,7 @@ struct FolderCell: View {
     let iconSize: CGFloat
     var highlighted = false
     var isOpen = false
+    @Environment(\.gridHoverEnabled) private var hoverEnabled
     @State private var hovering = false
 
     var body: some View {
@@ -835,7 +854,7 @@ struct FolderCell: View {
                         }
                 }
             }
-            .scaleEffect(highlighted ? 1.15 : (hovering ? 1.05 : 1))
+            .scaleEffect(highlighted ? 1.15 : (hoverEnabled && hovering ? 1.05 : 1))
             .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(folder.name)
                 .font(.system(size: min(13, max(11, iconSize * 0.15)), weight: .regular))
@@ -847,7 +866,11 @@ struct FolderCell: View {
                 .frame(maxWidth: iconSize * 1.6)
         }
         .padding(6)
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onHover { h in
+            guard hoverEnabled else { return }
+            withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+        }
         .animation(.spring(duration: 0.25), value: highlighted)
     }
 }
@@ -878,7 +901,7 @@ struct FolderOverlay: View {
         let totalRows = (folder.apps.count + columns - 1) / columns
         let visibleRows = max(1, min(totalRows, Int(layout.gridSize.height * 0.7 / cell.height)))
         ZStack {
-            Color.black.opacity(0.36)
+            Color.black.opacity(0.56)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.spring(duration: 0.34, bounce: 0.05)) { store.closeFolder() } }
 
@@ -1037,11 +1060,12 @@ private struct HideControl: ViewModifier {
     let store: LaunchpadStore
     let app: AppInfo?
     let size: CGFloat
+    @Environment(\.gridHoverEnabled) private var hoverEnabled
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content.overlay {
-            if let app, hovering, !store.showHidden, !store.selecting, store.drag == nil {
+            if let app, hoverEnabled, hovering, !store.showHidden, !store.selecting, store.drag == nil {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) { store.hide(app) }
                 } label: {
@@ -1057,7 +1081,8 @@ private struct HideControl: ViewModifier {
                 .offset(x: size * 0.38, y: -size * 0.38 - 12)
             }
         }
-        .onHover { hovering = $0 }
+        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onHover { hovering = hoverEnabled && $0 }
     }
 }
 
