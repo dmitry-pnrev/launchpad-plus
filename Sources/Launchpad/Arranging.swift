@@ -246,7 +246,8 @@ extension View {
                 .onChanged { value in
                     guard !store.locked, !store.selecting else { return }
                     guard store.drag == nil, hypot(value.translation.width, value.translation.height) >= threshold else { return }
-                    let origin = source == .grid ? store.gridFrame(for: 0)?.origin ?? .zero : .zero
+                    let page = (store.index(of: id) ?? 0) / store.perPage
+                    let origin = source == .grid ? store.gridFrame(for: page)?.origin ?? .zero : .zero
                     func screenPoint(_ p: CGPoint) -> CGPoint {
                         CGPoint(x: p.x + origin.x, y: p.y + origin.y)
                     }
@@ -344,7 +345,7 @@ struct DragGhost: View {
             if drag.id.hasPrefix("folder:"), let folder = store.entries.lazy.compactMap(\.folder).first(where: { "folder:" + $0.id.uuidString == drag.id }) {
                 FolderIcon(store: store, folder: folder, size: drag.iconSize, matched: false)
             } else {
-                Image(nsImage: IconCache.shared.icon(for: drag.id))
+                Image(decorative: IconCache.shared.icon(for: drag.id), scale: 2)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: drag.iconSize, height: drag.iconSize)

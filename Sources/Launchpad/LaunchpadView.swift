@@ -104,13 +104,15 @@ struct LaunchpadView: View {
                         .zIndex(4)
                 }
 
-                if !store.selecting && !store.showHidden && store.openFolderID == nil && !store.showingOrganizer {
+                if !store.selecting && !store.showHidden && !store.showingOrganizer {
                     TabBar(store: store)
                         .frame(width: layout.sidebar - 18,
                                height: min(geo.size.height * 0.65, CGFloat(102 + 33 * store.tabs.count)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .padding(.leading, 9)
-                        .opacity(store.isShown ? 1 : 0)
+                        .opacity(store.isShown && store.openFolderID == nil ? 1 : 0)
+                        .allowsHitTesting(store.openFolderID == nil)
+                        .accessibilityHidden(store.openFolderID != nil)
                 }
 
                 if let draft = store.tabDraft {
@@ -448,7 +450,12 @@ private struct LayerGrid: NSViewRepresentable {
 // The AppKit clip owns the viewport. The entire strip, including live glass
 // and labels, moves in one layer transaction without rebuilding SwiftUI cells.
 final class GridClip: NSView {
-    private let host: NSHostingView<AnyView>
+    private let host = NSView()
+    private var pages: [Int: NSHostingView<GridPage>] = [:]
+    private var grid: GridLayout
+    private var count = 0
+    private var center = -1
+    private var idleGeneration = 0
     private weak var store: LaunchpadStore?
     private var dimensions: [CGFloat] = []
     private var stride: CGFloat = 1
@@ -456,12 +463,11 @@ final class GridClip: NSView {
 
     init(store: LaunchpadStore, layout: GridLayout) {
         self.store = store
-        host = NSHostingView(rootView: AnyView(EmptyView()))
+        grid = layout
         super.init(frame: .zero)
         wantsLayer = true
         clipsToBounds = true
         layer?.masksToBounds = true
-        host.sizingOptions = []
         host.wantsLayer = true
         addSubview(host)
         store.gridClip = self
@@ -481,11 +487,89 @@ final class GridClip: NSView {
         guard key != dimensions else { return }
         dimensions = key
         stride = size.width
-        host.rootView = AnyView(PageStrip(store: store, layout: layout, width: stride)
-            .coordinateSpace(.named(launchpadSpace))
-            .environment(\.colorScheme, .dark))
+        if self.count != 0 && (grid.gridSize != size || grid.cell != layout.cell || grid.iconSize != layout.iconSize) {
+            for view in pages.values { view.removeFromSuperview() }
+            pages.removeAll()
+        }
+        if self.count == 0 && count > 2 {
+            // Load pixels ahead of the first long swipe or search. Actual
+            // page views are mounted separately, only when needed or idle.
+            let extra = (0..<count).filter { abs($0 - store.currentPage) > 1 }
+            let paths = extra.prefix(3).flatMap { store.iconsOnPage($0) }
+            IconCache.shared.prewarm(Array(paths.prefix(128)))
+        }
+        grid = layout
+        self.count = count
+        center = -1
         host.setFrameSize(NSSize(width: stride * CGFloat(count), height: size.height))
         move(to: store.currentPage, offset: store.swipeOffset)
+    }
+
+    // Only the current page and neighbours are visible. Bound the total
+    // number of hosts (including hidden ones for rapid reversals) to five.
+    private func displayPages(around page: Int) {
+        guard count > 0, let store else { return }
+        let next = min(max(0, page), count - 1)
+        guard next != center else { return }
+        center = next
+        // Changing NSView.isHidden forces SwiftUI to revalidate its view tree.
+        // Cull the backing layer instead. GridClip clips all offscreen hits.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for index in Array(pages.keys) {
+            if index >= count || abs(index - next) > 4 {
+                pages.removeValue(forKey: index)?.removeFromSuperview()
+            } else {
+                let opacity: CGFloat = abs(index - next) > 1 ? 0 : 1
+                if let view = pages[index], view.alphaValue != opacity { view.alphaValue = opacity }
+            }
+        }
+        for index in max(0, next - 1)...min(count - 1, next + 1) where pages[index] == nil {
+            mount(index, store: store)
+        }
+        while pages.count > 5, let far = pages.keys.max(by: { abs($0 - next) < abs($1 - next) }) {
+            pages.removeValue(forKey: far)?.removeFromSuperview()
+        }
+    }
+
+    private func mount(_ index: Int, store: LaunchpadStore) {
+        let view = NSHostingView(rootView: GridPage(store: store, layout: grid, index: index))
+        view.sizingOptions = []
+        view.frame = CGRect(x: CGFloat(index) * stride, y: 0, width: stride, height: grid.gridSize.height)
+        view.wantsLayer = true
+        pages[index] = view
+        host.addSubview(view)
+    }
+
+    // Prepare at most one hidden host per idle interval. Never wait for disk
+    // or construct speculative pages in a swipe, drag or folder transition.
+    private func prepareAhead(after delay: Double) {
+        idleGeneration &+= 1
+        let token = idleGeneration
+        guard pages.count < min(5, count) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.idleGeneration == token, let store = self.store,
+                  self.canPrepare(store) else { return }
+            let candidates = (2...4).flatMap { [self.center + $0, self.center - $0] }
+            guard let index = candidates.first(where: { (0..<self.count).contains($0) && self.pages[$0] == nil }) else { return }
+            IconCache.shared.prewarm(store.iconsOnPage(index)) { [weak self, weak store] in
+                guard let self, let store, self.idleGeneration == token, self.canPrepare(store),
+                      self.pages[index] == nil, self.pages.count < 5 else { return }
+                self.mount(index, store: store)
+                self.pages[index]?.layoutSubtreeIfNeeded()
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.pages[index]?.alphaValue = 0
+                CATransaction.commit()
+                self.prepareAhead(after: 0.08)
+            }
+        }
+    }
+
+    private func canPrepare(_ store: LaunchpadStore) -> Bool {
+        window != nil && store.gridClip === self && store.swipeOffset == 0 && store.drag == nil &&
+            store.openFolderID == nil && !store.showingList && !store.showingOrganizer && !store.isEditing
     }
 
     // AppKit hit-testing uses view frames. Commit the visual translation before
@@ -503,7 +587,18 @@ final class GridClip: NSView {
 
     func move(to page: Int, offset: CGFloat) {
         let x = -CGFloat(page) * stride + offset
-        if offset == 0 { syncHitTesting(); return }
+        // A normal one-page turn is exclusively a layer translation. Recycle
+        // the trailing page after settling, or when a longer swipe crosses it.
+        let position = max(0, -x / stride)
+        if offset == 0 || abs(position - CGFloat(center)) > 1 {
+            displayPages(around: Int(position.rounded()))
+        }
+        if offset == 0 {
+            syncHitTesting()
+            prepareAhead(after: 0.45)
+            return
+        }
+        idleGeneration &+= 1
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         host.layer?.transform = CATransform3DMakeTranslation(x - base, 0, 0)
@@ -515,23 +610,18 @@ private extension EnvironmentValues {
     @Entry var isBackgroundGrid = false
 }
 
-/// All pages side by side. Split out from PagedGrid so swipe offsets don't re-render the icons.
-private struct PageStrip: View {
+private struct GridPage: View {
     let store: LaunchpadStore
     let layout: GridLayout
-    let width: CGFloat
+    let index: Int
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<store.pageCount, id: \.self) { page in
-                PageView(store: store, entries: Array(store.page(page)), layout: layout)
-                    .frame(width: width)
-                    .geometryGroup()
-            }
-        }
-        // This strip is hosted separately from the folder overlay.
-        .allowsHitTesting(store.openFolderID == nil)
-        .environment(\.isBackgroundGrid, true)
+        PageView(store: store, entries: Array(store.page(index)), layout: layout)
+            .frame(width: layout.gridSize.width, height: layout.gridSize.height)
+            .geometryGroup()
+            .coordinateSpace(.named(launchpadSpace))
+            .environment(\.colorScheme, .dark)
+            .environment(\.isBackgroundGrid, true)
     }
 }
 
@@ -753,7 +843,7 @@ struct AppCell: View {
                         .frame(width: iconSize, height: iconSize)
                         .launchpadGlass(.regular, in: .rect(cornerRadius: iconSize * 0.24, style: .continuous))
                 }
-                Image(nsImage: IconCache.shared.icon(for: app.id))
+                Image(decorative: IconCache.shared.icon(for: app.id), scale: 2)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: iconSize, height: iconSize)
@@ -859,7 +949,7 @@ struct MiniIcon: View {
     let radius: CGFloat
 
     var body: some View {
-        Image(nsImage: IconCache.shared.icon(for: path))
+        Image(decorative: IconCache.shared.icon(for: path), scale: 2)
             .resizable()
             .interpolation(.high)
             // macOS icons draw their body in 824 of 1024 points; scale that body to fill the tile.

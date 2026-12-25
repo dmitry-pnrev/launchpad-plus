@@ -8,17 +8,53 @@ enum TypoSearch {
         let q = Array(query)
         let name = text.lowercased()
         func near(_ token: Substring) -> Bool {
-            guard abs(token.count - q.count) <= 1 else { return false }
-            let t = Array(token)
-            var i = 0
-            while i < min(q.count, t.count), q[i] == t[i] { i += 1 }
-            if q.count > t.count { return q.dropFirst(i + 1).elementsEqual(t.dropFirst(i)) }
-            if t.count > q.count { return t.dropFirst(i + 1).elementsEqual(q.dropFirst(i)) }
-            if q.dropFirst(i + 1).elementsEqual(t.dropFirst(i + 1)) { return true }
-            return i + 1 < q.count && q[i] == t[i + 1] && q[i + 1] == t[i]
-                && q.dropFirst(i + 2).elementsEqual(t.dropFirst(i + 2))
+            abs(token.count - q.count) <= 1 && close(q, Array(token))
         }
         return near(name[...]) || name.split { !$0.isLetter && !$0.isNumber }.contains(where: near)
+    }
+
+    static func close(_ q: [Character], _ t: [Character]) -> Bool {
+        guard abs(t.count - q.count) <= 1 else { return false }
+        var i = 0
+        while i < min(q.count, t.count), q[i] == t[i] { i += 1 }
+        if q.count > t.count { return q.dropFirst(i + 1).elementsEqual(t.dropFirst(i)) }
+        if t.count > q.count { return t.dropFirst(i + 1).elementsEqual(q.dropFirst(i)) }
+        if q.dropFirst(i + 1).elementsEqual(t.dropFirst(i + 1)) { return true }
+        return i + 1 < q.count && q[i] == t[i + 1] && q[i + 1] == t[i]
+            && q.dropFirst(i + 2).elementsEqual(t.dropFirst(i + 2))
+    }
+}
+
+struct SearchFieldIndex {
+    let priority: Int
+    let spoken: Bool
+    private let name: String
+    private let words: [Substring]
+    private let initials: String
+    private let tokens: [[Character]]
+
+    init(_ text: String, priority: Int, spoken: Bool = false) {
+        self.priority = priority
+        self.spoken = spoken
+        name = text.lowercased()
+        words = name.split { $0 == " " || $0 == "-" || $0 == "." }
+        initials = String(words.compactMap(\.first))
+        let full = Array(name)
+        let parts = name.split { !$0.isLetter && !$0.isNumber }
+        tokens = [full] + parts.filter { $0.count != full.count }.map { Array($0) }
+    }
+
+    func score(_ q: String) -> Int? {
+        if spoken && (q.count < 3 || !name.contains(q)) { return nil }
+        if name == q { return 0 }
+        if name.hasPrefix(q) { return 1 }
+        if words.contains(where: { $0.hasPrefix(q) }) { return 2 }
+        if initials.hasPrefix(q) { return 3 }
+        return name.contains(q) ? 4 : nil
+    }
+
+    func near(_ q: [Character]) -> Bool {
+        tokens.contains { TypoSearch.close(q, $0) }
     }
 }
 

@@ -1,5 +1,7 @@
 import AppKit
 import Security
+import CryptoKit
+import Compression
 
 /// Physical keys shared by English QWERTY and Russian ЙЦУКЕН.
 enum KeyboardLayout {
@@ -71,6 +73,7 @@ struct AppInfo: Identifiable, Hashable {
     let spokenNames: [String]
     let isBuiltIn: Bool
     let originalName: String
+    let iconRevision: String
 
     func matches(_ queries: [String]) -> Bool {
         queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) || matchesSpokenName($0) }
@@ -201,13 +204,16 @@ enum AppScanner {
         let bundle = Bundle(url: url)
         var name = bundle.flatMap(russianName) ?? FileManager.default.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
-        let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
+        let dates = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey])
+        let version = bundle?.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let revision = "\(version)-\(dates?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
         return AppInfo(id: path, name: name, url: URL(fileURLWithPath: path),
                        bundleID: bundle?.bundleIdentifier,
                        added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast,
                        spokenNames: RussianNames.variants(name, url.deletingPathExtension().lastPathComponent),
                        isBuiltIn: builtIn(path, identifier: bundle?.bundleIdentifier),
-                       originalName: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
+                       originalName: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
+                       iconRevision: revision)
     }
 
     static func scan() -> [AppInfo] {
@@ -250,43 +256,115 @@ enum AppScanner {
 @MainActor
 final class IconCache {
     static let shared = IconCache()
-    private var cache: [String: NSImage] = [:]
+    private let cache = NSCache<NSString, CGImage>()
+    // A displayed image may outlive eviction from NSCache. Reuse it instead
+    // of allocating a second bitmap underneath a live SwiftUI cell.
+    private let liveImages = NSMapTable<NSString, CGImage>.strongToWeakObjects()
     private var queued = Set<String>()
+    private var revisions = [String: String]()
+    private var generation = 0
+    // Include the cache directory identity in the key. Writes that finish
+    // after a manual reset cannot be mistaken for freshly rendered icons.
+    private var epoch = ""
     private let renderQueue = DispatchQueue(label: "Launchpad.icons", qos: .utility)
+    private let workers: OperationQueue = {
+        let queue = OperationQueue()
+        queue.qualityOfService = .utility
+        queue.maxConcurrentOperationCount = 3
+        return queue
+    }()
+    private let directory = URL.cachesDirectory.appending(path: "com.shivvyas.Launchpad/icons-v1")
+    private nonisolated static let bytes = 512 * 512 * 4
 
-    /// A 256-pt (512 px) bitmap of the app icon with its drop shadow baked in. Bitmaps with no live
-    /// effects are cheap for the compositor to move, scale and fade at full frame rate.
-    func icon(for path: String) -> NSImage {
-        if let image = cache[path] { return image }
-        let image = Self.render(path)
-        cache[path] = image
+    private init() {
+        cache.totalCostLimit = 224 * Self.bytes
+        prepareDirectory()
+    }
+
+    private func prepareDirectory() {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: directory.path)
+        epoch = (attributes?[.systemFileNumber] as? NSNumber)?.stringValue ?? UUID().uuidString
+    }
+
+    func updateInventory(_ apps: [AppInfo]) {
+        let next = Dictionary(apps.map { ($0.id, $0.iconRevision) }, uniquingKeysWith: { a, _ in a })
+        guard revisions != next else { return }
+        for (path, revision) in revisions where next[path] != revision {
+            cache.removeObject(forKey: path as NSString)
+            liveImages.removeObject(forKey: path as NSString)
+        }
+        revisions = next
+        renderQueue.async { [directory, epoch] in
+            let live = Set(next.map { Self.filename($0.key, revision: epoch + "-" + $0.value) })
+            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            for url in files where url.pathExtension == "icon" && !live.contains(url.lastPathComponent) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    private func file(for path: String) -> URL {
+        directory.appending(path: Self.filename(path, revision: epoch + "-" + (revisions[path] ?? "")))
+    }
+
+    nonisolated private static func filename(_ path: String, revision: String) -> String {
+        let key = path + "\0" + revision
+        let digest = SHA256.hash(data: Data(key.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined() + ".icon"
+    }
+
+    func icon(for path: String) -> CGImage {
+        if let image = liveImages.object(forKey: path as NSString) { return image }
+        let url = file(for: path)
+        let image = autoreleasepool { Self.load(path, url: url, writer: renderQueue) }
+        liveImages.setObject(image, forKey: path as NSString)
+        cache.setObject(image, forKey: path as NSString, cost: Self.bytes)
         return image
     }
 
-    /// Renders icons in the background so the first open doesn't stall drawing every page on the main thread.
-    func prewarm(_ paths: [String]) {
-        let todo = paths.filter { cache[$0] == nil && queued.insert($0).inserted }
-        guard !todo.isEmpty else { return }
-        renderQueue.async {
-            for path in todo {
-                let image = Self.render(path)
+    func prewarm(_ paths: [String], completion: (@MainActor () -> Void)? = nil) {
+        let token = generation
+        for path in paths where liveImages.object(forKey: path as NSString) == nil && queued.insert(path).inserted {
+            let url = file(for: path)
+            let revision = revisions[path]
+            workers.addOperation {
+                let image = autoreleasepool { Self.load(path, url: url, writer: nil) }
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self.queued.remove(path)
-                        if self.cache[path] == nil { self.cache[path] = image }
-                    }
+                    guard token == self.generation else { return }
+                    self.queued.remove(path)
+                    guard self.revisions[path] == revision, self.liveImages.object(forKey: path as NSString) == nil else { return }
+                    self.liveImages.setObject(image, forKey: path as NSString)
+                    self.cache.setObject(image, forKey: path as NSString, cost: Self.bytes)
+                }
+            }
+        }
+        if let completion {
+            workers.addBarrierBlock {
+                DispatchQueue.main.async {
+                    if self.generation == token { completion() }
                 }
             }
         }
     }
 
-    nonisolated private static func render(_ path: String) -> NSImage {
-        let source = NSWorkspace.shared.icon(forFile: path)
-        let points: CGFloat = 256, scale: CGFloat = 2
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(points * scale), pixelsHigh: Int(points * scale),
+    // Preserve the exact premultiplied device-RGB pixels, including alpha and shadow.
+    nonisolated private static func load(_ path: String, url: URL, writer: DispatchQueue?) -> CGImage {
+        let points: CGFloat = 256
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 512,
                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 2048, bitsPerPixel: 32)!
         rep.size = NSSize(width: points, height: points)
+        if let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count > 32,
+           data.prefix(32).elementsEqual(SHA256.hash(data: data.dropFirst(32))),
+           data.withUnsafeBytes({ raw in
+               compression_decode_buffer(rep.bitmapData!, bytes, raw.baseAddress!.advanced(by: 32)
+                    .assumingMemoryBound(to: UInt8.self), data.count - 32, nil, COMPRESSION_LZFSE)
+           }) == bytes { return rep.cgImage! }
+
+        // A damaged or missing file is a cache miss. Always clear partial decoded pixels.
+        memset(rep.bitmapData!, 0, bytes)
+        let source = NSWorkspace.shared.icon(forFile: path)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         NSGraphicsContext.current?.imageInterpolation = .high
@@ -298,13 +376,25 @@ final class IconCache {
         shadow.set()
         source.draw(in: NSRect(x: 0, y: 0, width: points, height: points))
         NSGraphicsContext.restoreGraphicsState()
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+        let pixels = Data(bytes: rep.bitmapData!, count: bytes)
+        let save: @Sendable () -> Void = {
+            guard let packed = try? (pixels as NSData).compressed(using: .lzfse) as Data else { return }
+            let data = Data(SHA256.hash(data: packed)) + packed
+            try? data.write(to: url, options: .atomic)
+        }
+        if let writer { writer.async(execute: save) } else { save() }
+        return rep.cgImage!
     }
 
     func invalidate() {
-        cache.removeAll()
+        generation += 1
+        workers.cancelAllOperations()
+        cache.removeAllObjects()
+        liveImages.removeAllObjects()
         queued.removeAll()
+        let retired = directory.deletingLastPathComponent().appending(path: UUID().uuidString)
+        try? FileManager.default.moveItem(at: directory, to: retired)
+        prepareDirectory()
+        renderQueue.async { try? FileManager.default.removeItem(at: retired) }
     }
 }

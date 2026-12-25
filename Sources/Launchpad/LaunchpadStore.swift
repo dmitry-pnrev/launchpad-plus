@@ -200,11 +200,13 @@ final class LaunchpadStore {
         reload()
     }
 
-    private var candidates: [AppInfo] {
+    private func candidates(sorted: Bool) -> [AppInfo] {
         if showHidden { return hiddenItems }
         if order == .manual { return Array(apps.values) }
         let items = activeTab?.paths.compactMap { apps[$0] } ?? Array(apps.values)
-        return items.filter { order != .running || running.contains($0.id) }.sorted { a, b in
+        let visible = order == .running ? items.filter { running.contains($0.id) } : items
+        guard sorted else { return visible }
+        return visible.sorted { a, b in
             let left = usage[a.id] ?? AppUsage(), right = usage[b.id] ?? AppUsage()
             if order == .newest {
                 if a.added != b.added { return a.added > b.added }
@@ -601,7 +603,7 @@ final class LaunchpadStore {
         if persistsLayout {
             backupNow()
             observeBackupSettings()
-            IconCache.shared.prewarm(apps.keys.sorted())
+            prewarmGrid()
         }
     }
 
@@ -638,7 +640,7 @@ final class LaunchpadStore {
                             self.refreshState = .idle
                         }
                     }
-                    IconCache.shared.prewarm(scanned.map(\.id))
+                    self.prewarmGrid()
                 }
             }
         }
@@ -650,8 +652,24 @@ final class LaunchpadStore {
             .filter { seen.insert($0.id).inserted }
     }
 
+    func iconsOnPage(_ index: Int) -> [String] {
+        page(index).flatMap { entry in
+            entry.folder.map { Array($0.apps.prefix(9)) } ?? [entry.id]
+        }
+    }
+
+    private func prewarmGrid() {
+        let pages = [currentPage, currentPage + 1, currentPage - 1].filter { (0..<pageCount).contains($0) }
+        IconCache.shared.prewarm(Array(pages.flatMap { iconsOnPage($0) }.prefix(128)))
+    }
+
     private func apply(_ all: [AppInfo], fullScan: Bool = true) {
-        if fullScan { inventory(all) }
+        if fullScan {
+            inventory(all)
+            IconCache.shared.updateInventory(all)
+            let paths = Set(all.map(\.id))
+            searchIndex = searchIndex.filter { paths.contains($0.key) }
+        }
         let scanned = all.filter { !hiddenApps.contains($0.id) }
         refreshState = .idle
         if showHidden { refreshHidden() }
@@ -775,6 +793,7 @@ final class LaunchpadStore {
         let aliases: [String: String]
     }
 
+    @ObservationIgnored private var searchIndex: [String: (app: AppInfo, custom: String, fields: [SearchFieldIndex])] = [:]
     @ObservationIgnored private var lastSearch: (input: SearchInput, results: [AppInfo])?
     var keyboardSelectionRequest = 0
 
@@ -793,43 +812,29 @@ final class LaunchpadStore {
 
     private func rankedResults() -> [AppInfo] {
         let queries = KeyboardLayout.queries(query)
-        guard let direct = queries.first else { return showingList ? candidates : [] }
-        func score(_ text: String, _ q: String) -> Int? {
-            let name = text.lowercased()
-            if name == q { return 0 }
-            if name.hasPrefix(q) { return 1 }
-            let words = name.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "." })
-            if words.contains(where: { $0.hasPrefix(q) }) { return 2 }
-            let initials = String(words.compactMap(\.first))
-            if initials.hasPrefix(q) { return 3 }
-            if name.contains(q) { return 4 }
-            return nil
-        }
-        let scored: [(app: AppInfo, rank: Int)] = candidates.compactMap { app in
-            let original = app.originalName
-            // Match quality first, preferring the typed layout on ties.
-            let aliases = aliases(for: app)
+        guard let direct = queries.first else { return showingList ? candidates(sorted: true) : [] }
+        let fuzzy = queries.filter { (4...64).contains($0.count) }.map { Array($0) }
+        let scored: [(app: AppInfo, rank: Int)] = candidates(sorted: false).compactMap { app in
+            let custom = extras.aliases[app.id] ?? ""
+            let fields: [SearchFieldIndex]
+            if let cached = searchIndex[app.id], cached.app == app, cached.custom == custom {
+                fields = cached.fields
+            } else {
+                var built = [SearchFieldIndex(app.name, priority: 0)]
+                if app.originalName != app.name { built.append(SearchFieldIndex(app.originalName, priority: 1)) }
+                built += aliases(for: app).map { SearchFieldIndex($0, priority: 2) }
+                built += app.spokenNames.map { SearchFieldIndex($0, priority: 2, spoken: true) }
+                searchIndex[app.id] = (app, custom, built)
+                fields = built
+            }
             var best = 30
             for (priority, q) in queries.enumerated() {
-                for alias in aliases {
-                    if let rank = score(alias, q) { best = min(best, rank * 6 + priority * 3 + 2) }
-                }
-                if let rank = score(app.name, q) {
-                    best = min(best, rank * 6 + priority * 3)
-                }
-                if original != app.name, let rank = score(original, q) {
-                    best = min(best, rank * 6 + priority * 3 + 1)
-                }
-                if app.matchesSpokenName(q) {
-                    for spoken in app.spokenNames where spoken.contains(q) {
-                        if let rank = score(spoken, q) {
-                            best = min(best, rank * 6 + priority * 3 + 2)
-                        }
-                    }
+                for field in fields {
+                    if let rank = field.score(q) { best = min(best, rank * 6 + priority * 3 + field.priority) }
                 }
             }
             if best < 30 { return (app, best) }
-            if app.matchesTypo(queries, aliases: aliases) { return (app, 30) }
+            if fuzzy.contains(where: { q in fields.contains { $0.near(q) } }) { return (app, 30) }
             return app.bundleID?.lowercased().contains(direct) == true ? (app, 31) : nil
         }
         return scored.sorted { a, b in

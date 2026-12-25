@@ -105,7 +105,7 @@ struct OrganizeOverlay: View {
 
     private func appRow(_ path: String) -> some View {
         HStack {
-            Image(nsImage: IconCache.shared.icon(for: path)).resizable().frame(width: 32, height: 32).appleBadge(store.apps[path], size: 32)
+            Image(decorative: IconCache.shared.icon(for: path), scale: 2).resizable().frame(width: 32, height: 32).appleBadge(store.apps[path], size: 32)
             Text(store.apps[path]?.name ?? path).lineLimit(1)
             Spacer()
             if selected == nil && draft.uncertain.contains(path) {
@@ -165,7 +165,7 @@ struct AddAppsPicker: View {
                             withAnimation(.spring(duration: 0.3)) { store.addToFolder(folderID, app: app.id) }
                         } label: {
                             VStack(spacing: 4) {
-                                Image(nsImage: IconCache.shared.icon(for: app.id))
+                                Image(decorative: IconCache.shared.icon(for: app.id), scale: 2)
                                     .resizable()
                                     .frame(width: 44, height: 44).appleBadge(app, size: 44)
                                 Text(app.name)
