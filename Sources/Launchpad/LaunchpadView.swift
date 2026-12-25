@@ -251,7 +251,7 @@ struct GridLayout {
 /// Shown while something is dragged in from Finder.
 private struct DropHint: View {
     var body: some View {
-        Label("Отпустите приложения, чтобы добавить их в Launchpad", systemImage: "plus.app")
+        Label("Отпустите приложения, чтобы добавить их в Launchpad Plus", systemImage: "plus.app")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
@@ -383,11 +383,11 @@ struct SearchResults: View {
                                     }
                                 }
                                 .onTapGesture { if store.showHidden { store.restore(app) } else { store.launch(app) } }
-                                .help(store.showHidden ? "Вернуть в Launchpad" : app.name)
+                                .help(store.showHidden ? "Вернуть в Launchpad Plus" : app.name)
                                 .onHover { if $0 { store.selection = index } }
                                 .contextMenu {
                                     if store.showHidden {
-                                        Button("Вернуть в Launchpad") { store.restore(app) }
+                                        Button("Вернуть в Launchpad Plus") { store.restore(app) }
                                         Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
                                     } else {
                                         AppMenu(store: store, app: app, folderID: nil)
@@ -1213,7 +1213,7 @@ private struct HideControl: ViewModifier {
                         .frame(width: 24, height: 24).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Скрыть в Launchpad")
+                .help("Скрыть в Launchpad Plus")
                 .accessibilityLabel("Скрыть «\(app.name)»")
                 .offset(x: size * 0.38, y: -size * 0.38 - 12)
             }

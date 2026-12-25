@@ -12,7 +12,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Открытие Launchpad") {
+            Section("Открытие Launchpad Plus") {
                 LabeledContent("Сочетание клавиш") {
                     HotKeyRecorder(combo: $prefs.hotKey, hotKey: hotKey)
                 }
@@ -25,7 +25,7 @@ struct SettingsView: View {
                         Text("Большой палец и ещё три").tag(4)
                         Text("Большой палец и ещё четыре").tag(5)
                     }
-                    Text("Чтобы жест не срабатывал дважды, отключите его в разделе «Системные настройки» → «Трекпад» → «Другие жесты». Launchpad также можно открыть из Dock.")
+                    Text("Чтобы жест не срабатывал дважды, отключите его в разделе «Системные настройки» → «Трекпад» → «Другие жесты». Launchpad Plus также можно открыть из Dock.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

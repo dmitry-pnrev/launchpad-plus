@@ -1,3 +1,13 @@
 .build/
 build/
 .DS_Store
+.swiftpm/
+*.dmg
+*.app/
+*.lpbackup
+*.p12
+*.p8
+*.mobileprovision
+*.xcuserstate
+.env
+.env.*

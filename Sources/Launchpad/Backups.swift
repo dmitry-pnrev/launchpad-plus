@@ -80,7 +80,7 @@ enum BackupError: LocalizedError {
     case invalid, rollback
     var errorDescription: String? {
         switch self {
-        case .invalid: "Копия повреждена или несовместима с этой версией Launchpad."
+        case .invalid: "Копия повреждена или несовместима с этой версией Launchpad Plus."
         case .rollback: "Не удалось записать раскладку и завершить откат. Предыдущая версия сохранена в резервных копиях."
         }
     }
@@ -169,7 +169,7 @@ struct BackupPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Резервные копии").font(.title2.bold())
-            Text("Launchpad автоматически сохраняет раскладку, вкладки, скрытые приложения, настройки и статистику на этом Mac. Хранятся 20 последних копий и по одной за дни с изменениями за последние 30 дней.")
+            Text("Launchpad Plus автоматически сохраняет раскладку, вкладки, скрытые приложения, настройки и статистику на этом Mac. Хранятся 20 последних копий и по одной за дни с изменениями за последние 30 дней.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Создать копию") { restored = false; store.backupNow(force: true) }
@@ -202,7 +202,7 @@ struct BackupPanel: View {
             }
             Button("Отмена", role: .cancel) {}
         } message: { file in
-            Text("Будут применены данные за \(file.title). Сначала Launchpad сохранит текущее состояние. Удалённые приложения не переустанавливаются.")
+            Text("Будут применены данные за \(file.title). Сначала Launchpad Plus сохранит текущее состояние. Удалённые приложения не переустанавливаются.")
         }
     }
 }

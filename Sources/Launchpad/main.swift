@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         withObservationTracking {
             let prefs = Preferences.shared
             _ = (prefs.hotKey, prefs.hotCorner, prefs.pinchEnabled, prefs.pinchFingers)
-        } onChange: {
+        } onChange: { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 self?.applyPreferences()
                 self?.observePreferences()
@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 610),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.delegate = self
-            window.title = "Настройки Launchpad"
+            window.title = "Настройки Launchpad Plus"
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(store: store, hotKey: hotKey))
             window.center()
@@ -125,13 +125,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "О программе Launchpad", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "О программе Launchpad Plus", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Настройки…", action: #selector(showSettings), keyEquivalent: ",")
-        appMenu.addItem(withTitle: "Показать Launchpad", action: #selector(showLauncher), keyEquivalent: "l")
+        appMenu.addItem(withTitle: "Показать Launchpad Plus", action: #selector(showLauncher), keyEquivalent: "l")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Скрыть Launchpad", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Завершить Launchpad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Скрыть Launchpad Plus", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Завершить Launchpad Plus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem()
@@ -159,6 +159,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-screenshots"), i + 1 <
 }
 
 let app = NSApplication.shared
+guard MainActor.assumeIsolated({ LegacyImport.prepare() }) else { exit(0) }
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.regular)

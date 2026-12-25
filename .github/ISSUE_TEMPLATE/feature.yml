@@ -1,0 +1,15 @@
+name: Feature request / Предложить функцию
+description: Suggest an improvement to Launchpad Plus
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What do you want to do? / Какую задачу хотите решить?
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: How should this work? / Как это должно работать?
+    validations:
+      required: true

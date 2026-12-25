@@ -273,7 +273,7 @@ final class IconCache {
         queue.maxConcurrentOperationCount = 3
         return queue
     }()
-    private let directory = URL.cachesDirectory.appending(path: "com.shivvyas.Launchpad/icons-v1")
+    private let directory = URL.cachesDirectory.appending(path: "io.github.dmitry-pnrev.LaunchpadPlus/icons-v1")
     private nonisolated static let bytes = 512 * 512 * 4
 
     private init() {

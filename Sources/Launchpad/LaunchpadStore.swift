@@ -431,8 +431,8 @@ final class LaunchpadStore {
 
     private let layoutURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Launchpad", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            .appendingPathComponent("Launchpad Plus", isDirectory: true)
+        if !Screenshots.isRendering { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
         return dir.appendingPathComponent("layout.json")
     }()
 
@@ -594,7 +594,7 @@ final class LaunchpadStore {
            let saved = try? JSONDecoder().decode([LauncherTab].self, from: data) {
             tabs = saved
         }
-        if let data = try? Data(contentsOf: layoutURL),
+        if persistsLayout, let data = try? Data(contentsOf: layoutURL),
            let saved = try? JSONDecoder().decode([LayoutEntry].self, from: data) {
             entries = saved
             if persistsLayout { backupNow() }
@@ -609,7 +609,12 @@ final class LaunchpadStore {
 
     /// Rescans the disk and reconciles the saved layout: drops uninstalled apps, appends new ones.
     func reload() {
-        apply(Self.installedApps(added: addedApps))
+        if Screenshots.isRendering {
+            apply(AppScanner.scan().filter { $0.id.hasPrefix("/System/Applications/") })
+            running = []
+        } else {
+            apply(Self.installedApps(added: addedApps))
+        }
     }
 
     @ObservationIgnored private var refreshGeneration = 0
@@ -666,7 +671,7 @@ final class LaunchpadStore {
     private func apply(_ all: [AppInfo], fullScan: Bool = true) {
         if fullScan {
             inventory(all)
-            IconCache.shared.updateInventory(all)
+            if !Screenshots.isRendering { IconCache.shared.updateInventory(all) }
             let paths = Set(all.map(\.id))
             searchIndex = searchIndex.filter { paths.contains($0.key) }
         }

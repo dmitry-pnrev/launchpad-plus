@@ -211,7 +211,7 @@ final class LauncherController {
     /// "Add Application…": pick apps from anywhere on disk to put on the grid.
     private func chooseApps() {
         let open = NSOpenPanel()
-        open.message = "Выберите приложения для добавления в Launchpad"
+        open.message = "Выберите приложения для добавления в Launchpad Plus"
         open.prompt = "Добавить"
         open.allowedContentTypes = [.applicationBundle]
         open.allowsMultipleSelection = true

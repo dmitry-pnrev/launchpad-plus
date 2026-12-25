@@ -11,17 +11,11 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
             blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
 }
 
-/// Apple system colors, top row first: (light top, deeper bottom).
+// Launchpad Plus: ocean to violet with a white cross in the central tile.
 let tiles: [(NSColor, NSColor)] = [
-    (rgb(0xFF6B61), rgb(0xF2333A)), // red
-    (rgb(0xFFB340), rgb(0xFF8A00)), // orange
-    (rgb(0xFFE25A), rgb(0xFFC400)), // yellow
-    (rgb(0x5BE37D), rgb(0x22B84C)), // green
-    (rgb(0x7DEFF0), rgb(0x2FC7D6)), // mint
-    (rgb(0x4DA6FF), rgb(0x0A6CFF)), // blue
-    (rgb(0x8A88FF), rgb(0x5450E0)), // indigo
-    (rgb(0xD98BFF), rgb(0xAE4BEA)), // purple
-    (rgb(0xFF6F8E), rgb(0xF0305A)), // pink
+    (rgb(0x51F9CC), rgb(0x00BFA5)), (rgb(0x52E7FF), rgb(0x069ECE)), (rgb(0x62BCFF), rgb(0x2572FF)),
+    (rgb(0x63EBFF), rgb(0x148BD2)), (rgb(0xFFFFFF), rgb(0xE4F5FF)), (rgb(0x989AFF), rgb(0x5153F6)),
+    (rgb(0x64B9FF), rgb(0x1663FC)), (rgb(0xA893FF), rgb(0x7044EA)), (rgb(0xE19CFF), rgb(0xAD4CF3))
 ]
 
 /// Continuous-corner rounded square (the "squircle" Apple uses), as a superellipse of exponent n.
@@ -102,6 +96,15 @@ func render(_ px: Int) -> Data {
         let row = 2 - i / 3, col = i % 3
         let r = NSRect(x: body.minX + padding + CGFloat(col) * (tile + gap),
                        y: body.minY + padding + CGFloat(row) * (tile + gap), width: tile, height: tile)
+        if i == 4 {
+            let bar = r.width * 0.32
+            NSColor.white.setFill()
+            for rect in [r.insetBy(dx: 0, dy: (r.height - bar) / 2),
+                         r.insetBy(dx: (r.width - bar) / 2, dy: 0)] {
+                NSBezierPath(roundedRect: rect, xRadius: bar * 0.36, yRadius: bar * 0.36).fill()
+            }
+            continue
+        }
         let p = squircle(r)
 
         // Colored glow beneath the tile.

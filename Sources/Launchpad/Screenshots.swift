@@ -20,9 +20,22 @@ enum Screenshots {
         let grid = GridLayout.fittingGrid(size: size, insets: store.screenInsets)
         store.setGrid(columns: grid.columns, rows: grid.rows)
         store.showLayout(showcase(store, slots: grid.columns * grid.rows))
+        for (name, titles) in [("Работа", ["Mail", "Calendar", "Notes", "Reminders"]),
+                               ("Медиа", ["Music", "Photos", "TV", "Podcasts"]),
+                               ("Инструменты", ["Terminal", "Console", "Calculator", "Disk Utility"])] {
+            let paths = Set(store.apps.values.filter { titles.contains($0.originalName) }.map(\.id))
+            if !paths.isEmpty { store.commitTab(name: name, paths: paths, id: nil) }
+        }
+        store.switchTab(nil)
         store.isShown = true
 
         capture(store, size: size, background: background, to: folder.appendingPathComponent("grid.jpg"))
+
+        if let tab = store.tabs.first {
+            store.switchTab(tab.id)
+            capture(store, size: size, background: background, to: folder.appendingPathComponent("tab.jpg"))
+            store.switchTab(nil)
+        }
 
         if let folderID = store.entries.compactMap(\.folder).max(by: { $0.apps.count < $1.apps.count })?.id {
             store.openFolderID = folderID

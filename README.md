@@ -1,102 +1,70 @@
-<p align="center">
-  <img src="docs/icon.png" width="160" alt="MacBook Launchpad app icon">
-</p>
+![Launchpad Plus — tabs, folders and fast bilingual search](docs/banner.png)
 
-<h1 align="center">MacBook Launchpad</h1>
+[Русская версия](README.ru.md) · [Build for macOS](#build-for-macos) · [Screenshots](#screenshots) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
-<p align="center">
-  <b>Bring the classic Launchpad back to macOS Tahoe.</b><br>
-  A free, open-source Launchpad replacement for Mac — native SwiftUI, Liquid Glass design, under 2&nbsp;MB.
-</p>
+# Launchpad Plus
 
-<p align="center">
-  <a href="https://github.com/shivvyas2/macbook-launchpad/releases/latest"><img src="https://img.shields.io/github/v/release/shivvyas2/macbook-launchpad?label=Download%20DMG&style=for-the-badge" alt="Download the latest DMG"></a>
-  <img src="https://img.shields.io/badge/macOS-26%20Tahoe-blue?style=for-the-badge&logo=apple" alt="macOS 26 Tahoe">
-  <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555?style=for-the-badge" alt="Universal binary">
-  <img src="https://img.shields.io/badge/Notarized-by%20Apple-2ea043?style=for-the-badge&logo=apple" alt="Signed and notarized by Apple">
-  <img src="https://img.shields.io/github/license/shivvyas2/macbook-launchpad?style=for-the-badge" alt="MIT license">
-</p>
+An independent fork of [MacBook Launchpad](https://github.com/shivvyas2/macbook-launchpad) by Shiv Vyas, maintained by [dmitry-pnrev](https://github.com/dmitry-pnrev). Open your apps with **Option + Space**, switch between workspaces and launch the apps for a task together.
 
----
+**macOS 26 or later · Apple Silicon and Intel build targets · Russian interface**
 
-macOS 26 Tahoe removed **Launchpad** and replaced it with the Apps view. **MacBook Launchpad** brings back the full-screen grid of app icons you remember: swipe between pages, drag icons into folders, type to search, and open it from a shortcut, a hot corner, or the trackpad pinch gesture. A built-in **Organize Apps assistant** can sort every app into tidy folders in one click.
+[![Build locally for Mac](docs/build.svg)](#build-for-macos)
 
-It is completely free, has no ads, accounts, or tracking, and the full source code is right here.
+Version 1.17.0 is a source preview. There is no published installer for this fork yet.
 
-## Download
+![Demo of the grid, folders, tabs and search with macOS apps](docs/demo.gif)
 
-**[⬇ Download MacBook Launchpad (free DMG)](https://github.com/shivvyas2/macbook-launchpad/releases/latest/download/MacBook-Launchpad.dmg)** · [All releases](https://github.com/shivvyas2/macbook-launchpad/releases) · [Website](https://www.shivvyas.com/launchpad)
+## What changed from upstream?
 
-1. Open `MacBook-Launchpad.dmg` and drag **Launchpad** into **Applications**.
-2. Open Launchpad from Applications. That's it — the app is signed with a Developer ID and notarized by Apple, so it opens without any security warnings.
+| Area | MacBook Launchpad 1.0.8 | Launchpad Plus |
+|---|---|---|
+| Layout | Paged grid and folders | Vertical tabs, multi-select, merge folders and layout lock |
+| Organization | Folder suggestions | Editable rules, remembered choices and optional sorting for new apps |
+| Search | App names | Russian pronunciation, keyboard layout correction, aliases and typo matching |
+| Launching | Open an app | Running indicators, usage views and group actions per tab |
+| Recovery | Saved layout | Automatic local snapshots, verification and restore |
+| Rendering | Full grid | Lossless icon cache, bounded page views and display-paced scrolling |
 
-**Requirements:** macOS 26 Tahoe or later, on Apple Silicon or Intel.
+## Try it
 
-## Features
+- **Search.** Type `еу` with the Russian keyboard layout, `телеграм` or `телегарм` to find Telegram if installed. Use arrows and Return to launch the selected result.
+- **Organize.** Command-click apps to group them, or select folders to merge. Drag to move an icon. Hold it over another app to make a folder.
+- **Workspaces.** Create a tab with **+**. An app can belong to one custom tab and still appear in All. Right-click a tab to open its apps together or request that they quit.
+- **Visibility.** Hover and use the small × to hide an app. The eye button shows hidden apps for recovery. Settings include Apple badges, built-in app filtering, new-app markers and layout locking.
+- **Controls.** Configure the shortcut, trackpad pinch, hot corner, grid and icon size in Settings. The pinch feature uses a private macOS multitouch interface and may vary by OS release.
 
-- **Full-screen app grid** on a frosted Liquid Glass blur of your current desktop — your wallpaper's real colors, no grey tint
-- **Instant search** — start typing, press Return to open. Matches initials too (`vsc` → Visual Studio Code)
-- **Organize Apps assistant** — one click sorts everything into folders like Developer, Creative, Productivity, Social, Media, AI, and Utilities. Preview and rename the folders first, keep your own folders if you like, and undo afterwards
-- **Create folders your way** — the New Folder button, right-click › New Folder, or drag one app onto another. Click **+** inside a folder to pick apps to add, and click the name to rename it
-- **Drag to rearrange**, drag to the screen edge to move between pages
-- **Swipe between pages** with the trackpad, scroll wheel, or arrow keys
-- **Open it your way**
-  - Keyboard shortcut (default **⌥ Space**, customizable)
-  - Click the Dock icon
-  - Hot corner
-  - Trackpad pinch with thumb and three fingers, like the original Launchpad gesture
-- **Hide apps** you never launch (right-click › Hide from Launchpad)
-- **Liquid Glass** search bar, folders, and controls that match macOS Tahoe
-- **Remembers your layout** and picks up newly installed apps automatically
-- **Open at login**, adjustable grid size and icon size
-- Tiny, fast, native: written in Swift and SwiftUI, no Electron, no background services
+## Build for macOS
 
-## Keyboard shortcuts
-
-| Key | Action |
-| --- | --- |
-| ⌥ Space | Show / hide Launchpad (configurable) |
-| Type anything | Search apps |
-| Return | Open the highlighted app |
-| ← → | Previous / next page (or move the search selection) |
-| Esc | Close folder, clear search, or close Launchpad |
-| ⌘ , | Settings |
-
-## Pinch gesture
-
-macOS Tahoe uses the same pinch for its own Apps view. To use MacBook Launchpad instead, turn the system gesture off in **System Settings › Trackpad › More Gestures**. The pinch uses Apple's private MultitouchSupport framework, so it may need an update after a major macOS release; everything else keeps working regardless.
-
-## Build from source
-
-You need Xcode 26 (or the Swift 6.2 toolchain).
+Use Xcode with the macOS 26 SDK or later and Swift 6.2 or later. From the repository root run
 
 ```sh
-git clone https://github.com/shivvyas2/macbook-launchpad.git
-cd macbook-launchpad
-./build.sh --install   # builds a universal app, copies it to /Applications, and opens it
-./build.sh --dmg       # builds build/MacBook-Launchpad-<version>.dmg
+./build.sh
+./scripts/check.sh
+open "build/Launchpad Plus.app"
 ```
 
-## FAQ
+The default build signs locally and contains both arm64 and x86_64. It does not create a DMG, upload files or notarize the app. Move the app to Applications in Finder if desired. Quit the original launcher before using the same shortcut or gesture. On the first launch you can copy existing Launchpad data or start fresh. The original remains unchanged.
 
-**Where did Launchpad go in macOS Tahoe?**
-Apple removed Launchpad in macOS 26 Tahoe and replaced it with a Spotlight-based Apps list. MacBook Launchpad recreates the classic grid.
+## Privacy and recovery
 
-**Is it really free?**
-Yes. It's MIT-licensed open source, with no in-app purchases, subscriptions, or telemetry.
+Layouts, tabs and backups live under `~/Library/Application Support/Launchpad Plus/`. Preferences and usage statistics stay on your Mac. The icon cache lives under `~/Library/Caches/io.github.dmitry-pnrev.LaunchpadPlus/`. Local backups contain app paths and usage history. Keep them private.
 
-**Does it need special permissions?**
-No. The keyboard shortcut, hot corner, and pinch gesture all work without Accessibility or Screen Recording access.
+**Security note.** The optional Terminal action to remove a download quarantine attribute weakens macOS protection for the selected app. It requires confirmation and may prompt for an administrator password. It is not required to build or run Launchpad Plus. Only open software you have independently verified.
 
-**Where is my layout stored?**
-In `~/Library/Application Support/Launchpad/layout.json`. Delete it, or use Settings › Reset Layout, to start fresh.
+## Screenshots
 
-## Contributing
+| Grid | Folder |
+|---|---|
+| ![Grid](docs/grid.jpg) | ![Folder](docs/folder.jpg) |
+| **Work tab** | **Search** |
+| ![Work tab](docs/tab.jpg) | ![Search](docs/search.jpg) |
 
-Issues and pull requests are welcome. If something looks off on your Mac, please open an issue with your macOS version and a screenshot.
+[Folder sorting preview](docs/organize.jpg)
 
-## License
+These images use an example layout with system apps and a generated background. The live background depends on your desktop.
 
-[MIT](LICENSE) © Shiv Vyas
+## Credits and contributions
 
-<sub>Keywords: Launchpad for macOS Tahoe, Launchpad alternative, Launchpad replacement, bring back Launchpad, macOS 26 Launchpad missing, free Mac app launcher, free DMG download for Mac, open source app launcher, SwiftUI Liquid Glass.</sub>
+Based on [Shiv Vyas’s original release 1.0.8](https://github.com/shivvyas2/macbook-launchpad/commit/577fc3d16dce33da1c5025d78012b31674bb4aff). The upstream project and the changes by dmitry-pnrev are distributed under the [MIT license](LICENSE). This fork is maintained independently of the original project and Apple.
+
+Use the Issues tab of **dmitry-pnrev/launchpad-plus** for bugs and ideas in English or Russian. See [Contributing](CONTRIBUTING.md) for the test checklist.
