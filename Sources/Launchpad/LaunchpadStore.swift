@@ -762,7 +762,36 @@ final class LaunchpadStore {
 
     // MARK: Search
 
+    // Keep only the last result. Read the source values even on hits so SwiftUI
+    // continues observing the query, inventory, aliases and current sort mode.
+    private struct SearchInput: Equatable {
+        let query: String
+        let order: AppOrder
+        let apps: [String: AppInfo]
+        let hidden: [AppInfo]?
+        let tab: LauncherTab?
+        let running: Set<String>?
+        let usage: [String: AppUsage]?
+        let aliases: [String: String]
+    }
+
+    @ObservationIgnored private var lastSearch: (input: SearchInput, results: [AppInfo])?
+    var keyboardSelectionRequest = 0
+
     var searchResults: [AppInfo] {
+        let input = SearchInput(query: query, order: order, apps: apps,
+                                hidden: showHidden ? hiddenItems : nil,
+                                tab: order == .manual ? nil : activeTab,
+                                running: order == .running ? running : nil,
+                                usage: order == .manual || order == .newest ? nil : usage,
+                                aliases: extras.aliases)
+        if let lastSearch, lastSearch.input == input { return lastSearch.results }
+        let results = rankedResults()
+        lastSearch = (input, results)
+        return results
+    }
+
+    private func rankedResults() -> [AppInfo] {
         let queries = KeyboardLayout.queries(query)
         guard let direct = queries.first else { return showingList ? candidates : [] }
         func score(_ text: String, _ q: String) -> Int? {

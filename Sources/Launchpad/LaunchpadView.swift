@@ -347,6 +347,8 @@ struct SearchField: View {
 }
 
 struct SearchResults: View {
+    @State private var scrolledFromTop = false
+    private enum Anchor { case top }
     let store: LaunchpadStore
     let layout: GridLayout
 
@@ -365,36 +367,49 @@ struct SearchResults: View {
             .frame(maxWidth: 400)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.cell.width), spacing: 0), count: layout.columns), spacing: 0) {
-                    ForEach(Array(results.enumerated()), id: \.element.id) { index, app in
-                        AppCell(store: store, app: app, iconSize: layout.iconSize, highlighted: index == store.selection)
-                            .frame(width: layout.cell.width, height: layout.cell.height)
-                            .contentShape(Rectangle())
-                            .overlay(alignment: .topTrailing) {
-                                if store.showHidden {
-                                    Image(systemName: "arrow.uturn.backward.circle.fill")
-                                        .font(.title2).foregroundStyle(.white).padding(6).allowsHitTesting(false)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.cell.width), spacing: 0), count: layout.columns), spacing: 0) {
+                        ForEach(Array(results.enumerated()), id: \.element.id) { index, app in
+                            AppCell(store: store, app: app, iconSize: layout.iconSize, highlighted: index == store.selection)
+                                .frame(width: layout.cell.width, height: layout.cell.height)
+                                .contentShape(Rectangle())
+                                .overlay(alignment: .topTrailing) {
+                                    if store.showHidden {
+                                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                                            .font(.title2).foregroundStyle(.white).padding(6).allowsHitTesting(false)
+                                    }
                                 }
-                            }
-                            .onTapGesture { if store.showHidden { store.restore(app) } else { store.launch(app) } }
-                            .help(store.showHidden ? "Вернуть в Launchpad" : app.name)
-                            .onHover { if $0 { store.selection = index } }
-                            .contextMenu {
-                                if store.showHidden {
-                                    Button("Вернуть в Launchpad") { store.restore(app) }
-                                    Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
-                                } else {
-                                    AppMenu(store: store, app: app, folderID: nil)
+                                .onTapGesture { if store.showHidden { store.restore(app) } else { store.launch(app) } }
+                                .help(store.showHidden ? "Вернуть в Launchpad" : app.name)
+                                .onHover { if $0 { store.selection = index } }
+                                .contextMenu {
+                                    if store.showHidden {
+                                        Button("Вернуть в Launchpad") { store.restore(app) }
+                                        Button("Разблокировать приложение в Терминале…") { TerminalAction.confirm(app) }
+                                    } else {
+                                        AppMenu(store: store, app: app, folderID: nil)
+                                    }
                                 }
-                            }
-                            .modifier(HideControl(store: store, app: app, size: layout.iconSize))
+                                .modifier(HideControl(store: store, app: app, size: layout.iconSize))
+                        }
                     }
+                    .frame(width: layout.gridSize.width)
+                    .padding(.top, 16)
+                    .id(Anchor.top)
                 }
-                .frame(width: layout.gridSize.width)
-                .padding(.top, 16)
+                .scrollIndicators(.never)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 0.5 } action: { _, moved in
+                    scrolledFromTop = moved
+                }
+                .onChange(of: store.keyboardSelectionRequest) {
+                    guard results.indices.contains(store.selection) else { return }
+                    proxy.scrollTo(results[store.selection].id)
+                }
+                .onChange(of: store.query) {
+                    if scrolledFromTop { proxy.scrollTo(Anchor.top, anchor: .top) }
+                }
             }
-            .scrollIndicators(.never)
         }
     }
 }
@@ -497,7 +512,7 @@ final class GridClip: NSView {
 }
 
 private extension EnvironmentValues {
-    @Entry var gridHoverEnabled = true
+    @Entry var isBackgroundGrid = false
 }
 
 /// All pages side by side. Split out from PagedGrid so swipe offsets don't re-render the icons.
@@ -516,7 +531,7 @@ private struct PageStrip: View {
         }
         // This strip is hosted separately from the folder overlay.
         .allowsHitTesting(store.openFolderID == nil)
-        .environment(\.gridHoverEnabled, store.openFolderID == nil)
+        .environment(\.isBackgroundGrid, true)
     }
 }
 
@@ -724,7 +739,8 @@ struct AppCell: View {
     var highlighted = false
     var mergeTarget = false
     var matchID: String? = nil
-    @Environment(\.gridHoverEnabled) private var hoverEnabled
+    @Environment(\.isBackgroundGrid) private var isBackgroundGrid
+    private var hoverEnabled: Bool { !isBackgroundGrid || store.openFolderID == nil }
     @State private var hovering = false
     @Environment(\.launchpadNamespace) private var morph
 
@@ -753,7 +769,7 @@ struct AppCell: View {
                         }
                     }
                     .matched(matchID, in: morph)
-                    .scaleEffect(mergeTarget ? 0.7 : (hoverEnabled && hovering ? 1.05 : 1))
+                    .scaleEffect(mergeTarget ? 0.7 : (hovering && hoverEnabled ? 1.05 : 1))
             }
             .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(app.name)
@@ -778,7 +794,7 @@ struct AppCell: View {
                 RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.18))
             }
         }
-        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onChange(of: !hovering || hoverEnabled) { _, enabled in if !enabled { hovering = false } }
         .onHover { h in
             guard hoverEnabled else { return }
             withAnimation(.easeOut(duration: 0.12)) { hovering = h }
@@ -859,7 +875,8 @@ struct FolderCell: View {
     let iconSize: CGFloat
     var highlighted = false
     var isOpen = false
-    @Environment(\.gridHoverEnabled) private var hoverEnabled
+    @Environment(\.isBackgroundGrid) private var isBackgroundGrid
+    private var hoverEnabled: Bool { !isBackgroundGrid || store.openFolderID == nil }
     @State private var hovering = false
 
     var body: some View {
@@ -880,7 +897,7 @@ struct FolderCell: View {
                         }
                 }
             }
-            .scaleEffect(highlighted ? 1.15 : (hoverEnabled && hovering ? 1.05 : 1))
+            .scaleEffect(highlighted ? 1.15 : (hovering && hoverEnabled ? 1.05 : 1))
             .frame(width: iconSize * 1.03, height: iconSize * 1.03)
             Text(folder.name)
                 .font(.system(size: min(13, max(11, iconSize * 0.15)), weight: .regular))
@@ -892,7 +909,7 @@ struct FolderCell: View {
                 .frame(maxWidth: iconSize * 1.6)
         }
         .padding(6)
-        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onChange(of: !hovering || hoverEnabled) { _, enabled in if !enabled { hovering = false } }
         .onHover { h in
             guard hoverEnabled else { return }
             withAnimation(.easeOut(duration: 0.12)) { hovering = h }
@@ -1089,12 +1106,13 @@ private struct HideControl: ViewModifier {
     let store: LaunchpadStore
     let app: AppInfo?
     let size: CGFloat
-    @Environment(\.gridHoverEnabled) private var hoverEnabled
+    @Environment(\.isBackgroundGrid) private var isBackgroundGrid
+    private var hoverEnabled: Bool { !isBackgroundGrid || store.openFolderID == nil }
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content.overlay {
-            if let app, !store.locked, hoverEnabled, hovering, !store.showHidden, !store.selecting, store.drag == nil {
+            if let app, !store.locked, hovering, hoverEnabled, !store.showHidden, !store.selecting, store.drag == nil {
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) { store.hide(app) }
                 } label: {
@@ -1110,7 +1128,7 @@ private struct HideControl: ViewModifier {
                 .offset(x: size * 0.38, y: -size * 0.38 - 12)
             }
         }
-        .onChange(of: hoverEnabled) { _, enabled in if !enabled { hovering = false } }
+        .onChange(of: !hovering || hoverEnabled) { _, enabled in if !enabled { hovering = false } }
         .onHover { hovering = hoverEnabled && $0 }
     }
 }

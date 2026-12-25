@@ -327,6 +327,7 @@ final class LauncherController {
         let count = store.searchResults.count
         guard count > 0 else { return true }
         store.selection = max(0, min(count - 1, store.selection + delta))
+        store.keyboardSelectionRequest &+= 1
         return true
     }
 

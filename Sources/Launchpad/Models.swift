@@ -70,7 +70,7 @@ struct AppInfo: Identifiable, Hashable {
     let added: Date
     let spokenNames: [String]
     let isBuiltIn: Bool
-    var originalName: String { url.deletingPathExtension().lastPathComponent }
+    let originalName: String
 
     func matches(_ queries: [String]) -> Bool {
         queries.isEmpty || queries.contains { name.localizedCaseInsensitiveContains($0) || originalName.localizedCaseInsensitiveContains($0) || matchesSpokenName($0) }
@@ -206,7 +206,8 @@ enum AppScanner {
                        bundleID: bundle?.bundleIdentifier,
                        added: dates?.addedToDirectoryDate ?? dates?.creationDate ?? .distantPast,
                        spokenNames: RussianNames.variants(name, url.deletingPathExtension().lastPathComponent),
-                       isBuiltIn: builtIn(path, identifier: bundle?.bundleIdentifier))
+                       isBuiltIn: builtIn(path, identifier: bundle?.bundleIdentifier),
+                       originalName: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
     }
 
     static func scan() -> [AppInfo] {

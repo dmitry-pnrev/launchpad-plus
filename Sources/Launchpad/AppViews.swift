@@ -8,7 +8,7 @@ enum AppOrder: String, CaseIterable {
     case running = "Запущенные"
 }
 
-struct AppUsage: Codable {
+struct AppUsage: Codable, Equatable {
     var count = 0
     var last = Date.distantPast
 }
