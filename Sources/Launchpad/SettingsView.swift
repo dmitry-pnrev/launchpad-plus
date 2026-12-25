@@ -31,15 +31,9 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Избранное и расположение") {
+            Section("Расположение") {
                 Toggle("Заблокировать расположение и скрытие значков", isOn: Binding(
                     get: { store.locked }, set: { store.setLocked($0) }))
-                Toggle("Показывать панель избранного", isOn: Bindable(store).extras.showFavorites)
-                LabeledContent("Размер избранных значков") {
-                    Slider(value: Bindable(store).extras.favoriteSize, in: 32...64, step: 4).frame(width: 200)
-                }
-                Text("Добавляйте приложения в избранное правой кнопкой мыши. Перетаскивайте значки на панели, чтобы изменить порядок.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Сетка") {

@@ -9,9 +9,7 @@ struct LaunchpadView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let showsFavorites = store.extras.showFavorites && !store.showHidden
-            let shelfHeight = showsFavorites ? CGFloat(store.extras.favoriteSize) + 22 : 0
-            let available = CGSize(width: geo.size.width, height: geo.size.height - shelfHeight)
+            let available = geo.size
             let layout = GridLayout(size: available, insets: store.screenInsets, columns: store.gridColumns,
                                     rows: store.gridRows, maxIconSize: CGFloat(prefs.iconSize))
             ZStack {
@@ -67,11 +65,6 @@ struct LaunchpadView: View {
                     }
                     .frame(maxHeight: .infinity)
 
-                    if showsFavorites {
-                        FavoritesBar(store: store, width: geo.size.width - 48)
-                            .frame(height: shelfHeight)
-                            .allowsHitTesting(!store.selecting)
-                    }
                     PageDots(store: store)
                         .opacity(!store.showingList && store.pageCount > 1 ? 1 : 0)
                         .frame(height: layout.bottomInset)
@@ -106,7 +99,7 @@ struct LaunchpadView: View {
                 if store.undoEntries != nil && !store.showingOrganizer {
                     UndoToast(store: store)
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, layout.bottomInset + shelfHeight + 8)
+                        .padding(.bottom, layout.bottomInset + 8)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .zIndex(4)
                 }
@@ -670,9 +663,6 @@ struct AppMenu: View {
 
     var body: some View {
         Button("Открыть") { store.launch(app) }
-        Button(store.extras.favorites.contains(app.id) ? "Убрать из избранного" : "Добавить в избранное") {
-            store.toggleFavorite(app.id)
-        }.disabled(store.locked)
         Button("Псевдонимы для поиска…") { store.editAliases(app) }
         if store.running.contains(app.id) {
             Button("Перезапустить…") { store.quitApps([app.id], restart: true) }

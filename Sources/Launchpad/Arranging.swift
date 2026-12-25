@@ -7,6 +7,7 @@ struct DragState: Equatable {
         case folder(UUID)
     }
 
+    let token = UUID()
     var id: String              // top-level entry id, or the app path when dragging inside a folder
     var source: Source
     var grabOffset: CGSize      // icon center minus pointer
@@ -82,10 +83,6 @@ extension LaunchpadStore {
                     closeFolder()
                 }
                 drag?.source = .grid
-                // Closing the folder removes the cell that owns the drag gesture, and SwiftUI then cancels
-                // the gesture without calling onEnded: the icon would freeze in mid-air until Launchpad
-                // closed. Keep the drag going from window-level mouse events instead.
-                followMouseUntilRelease()
                 return
             }
             guard let target = hit(point, inFolder: true), target != current.id else { cancelPending(); return }
@@ -96,6 +93,7 @@ extension LaunchpadStore {
         case .grid:
             // Rest at a screen edge to flip pages.
             if point.x < 56 || point.x > viewportWidth - 56 {
+                clearFolderTarget()
                 let direction = point.x < 56 ? -1 : 1
                 schedule("edge\(direction)", after: 0.6, repeats: true) { [weak self] in
                     guard let self else { return }
@@ -113,6 +111,7 @@ extension LaunchpadStore {
             let ry = (point.y - slot.rect.minY) / slot.rect.height
             let overIcon = rx > 0.25 && rx < 0.75 && ry > 0.08 && ry < 0.7
             if let occupant, overIcon, !current.id.hasPrefix("folder:") {
+                if folderTargetID != occupant { clearFolderTarget() }
                 // Resting on an icon's face makes (or adds to) a folder.
                 schedule("merge:\(occupant)", after: 0.4) { [weak self] in
                     withAnimation(.snappy(duration: 0.22, extraBounce: 0.1)) { self?.folderTargetID = occupant }
@@ -127,15 +126,35 @@ extension LaunchpadStore {
         }
     }
 
-    func endDrag() {
+    func endDrag(at point: CGPoint) {
+        guard drag != nil, !pointer.settling else { return }
+        // Mouse-up may be in a different slot from the last drag event.
+        updateDrag(to: point)
         cancelPending()
-        stopFollowingMouse()
         guard let current = drag else { return }
         if !current.wasEditing { isEditing = false }
-        var landing = cellFrame(current.id, inFolder: current.source != .grid)
-        if current.source == .grid, let target = folderTargetID {
-            landing = cellFrame(target, inFolder: false)
-            withAnimation(.snappy(duration: 0.3, extraBounce: 0.08)) { merge(current.id, into: target) }
+        let landing: CGRect?
+        switch current.source {
+        case .grid:
+            if let target = folderTargetID, let index = index(of: target),
+               slot(at: point)?.index == index {
+                withAnimation(.snappy(duration: 0.3)) { merge(current.id, into: target) }
+                goToPage(currentPage)
+                let destination = entries.first { $0.folder?.apps.contains(current.id) == true }
+                landing = destination.flatMap { cellFrame($0.id, inFolder: false) }
+            } else {
+                if let slot = slot(at: point) {
+                    withAnimation(.snappy(duration: 0.2)) { moveEntry(current.id, toIndex: slot.index) }
+                }
+                landing = cellFrame(current.id, inFolder: false)
+            }
+        case .folder(let folderID):
+            if let target = hit(point, inFolder: true), target != current.id {
+                landing = cellFrame(target, inFolder: true)
+                moveInFolder(folderID, app: current.id, to: target)
+            } else {
+                landing = cellFrame(current.id, inFolder: true)
+            }
         }
         folderTargetID = nil
         save()
@@ -148,7 +167,7 @@ extension LaunchpadStore {
             pointer.location = CGPoint(x: center.x - current.grabOffset.width, y: center.y - current.grabOffset.height)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self, self.pointer.settling else { return }
+            guard let self, self.drag?.token == current.token, self.pointer.settling else { return }
             self.drag = nil
             self.pointer.settling = false
         }
@@ -156,7 +175,6 @@ extension LaunchpadStore {
 
     func cancelDrag() {
         cancelPending()
-        stopFollowingMouse()
         if drag?.wasEditing == false { isEditing = false }
         drag = nil
         pointer.settling = false
@@ -164,26 +182,6 @@ extension LaunchpadStore {
     }
 
     // MARK: Helpers
-
-    /// Feeds the drag from the window's own mouse events until the button is released.
-    private func followMouseUntilRelease() {
-        guard mouseFollower == nil else { return }
-        mouseFollower = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self, self.drag != nil, let content = event.window?.contentView else { return }
-                // The launchpad space is the full-screen content view with a top-left origin.
-                let p = content.convert(event.locationInWindow, from: nil)
-                let point = CGPoint(x: p.x, y: content.isFlipped ? p.y : content.bounds.height - p.y)
-                if event.type == .leftMouseUp { self.endDrag() } else { self.updateDrag(to: point) }
-            }
-            return event
-        }
-    }
-
-    private func stopFollowingMouse() {
-        if let mouseFollower { NSEvent.removeMonitor(mouseFollower) }
-        mouseFollower = nil
-    }
 
     private func hit(_ point: CGPoint, inFolder: Bool) -> String? {
         let prefix = inFolder ? "f:" : "g:"
@@ -247,7 +245,7 @@ extension View {
             DragGesture(minimumDistance: 0, coordinateSpace: .named(launchpadSpace))
                 .onChanged { value in
                     guard !store.locked, !store.selecting else { return }
-                    guard store.drag != nil || hypot(value.translation.width, value.translation.height) >= threshold else { return }
+                    guard store.drag == nil, hypot(value.translation.width, value.translation.height) >= threshold else { return }
                     let origin = source == .grid ? store.gridFrame(for: 0)?.origin ?? .zero : .zero
                     func screenPoint(_ p: CGPoint) -> CGPoint {
                         CGPoint(x: p.x + origin.x, y: p.y + origin.y)
@@ -256,9 +254,7 @@ extension View {
                     store.updateDrag(to: screenPoint(value.location))
                 }
                 .onEnded { value in
-                    if let drag = store.drag, !store.pointer.settling {
-                        if drag.id == id { store.endDrag() }
-                    } else if !store.isEditing && hypot(value.translation.width, value.translation.height) < threshold {
+                    if store.drag == nil && !store.isEditing && hypot(value.translation.width, value.translation.height) < threshold {
                         activate()
                     }
                 }

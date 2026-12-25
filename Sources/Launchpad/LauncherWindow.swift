@@ -12,6 +12,7 @@ final class LauncherPanel: NSPanel {
             store?.gridClip?.syncHitTesting()
         }
         if event.type == .leftMouseDown {
+            if store?.drag != nil { store?.cancelDrag() }
             selectingClick = false
             if event.modifierFlags.contains(.command), let store, store.isShown,
                !store.showingList, store.openFolderID == nil, !store.showingOrganizer,
@@ -29,6 +30,15 @@ final class LauncherPanel: NSPanel {
         }
         if selectingClick && event.type == .leftMouseDragged { return }
         if selectingClick && event.type == .leftMouseUp { selectingClick = false; return }
+        // The original cell can disappear during reordering or a page/folder change.
+        // Keep forwarding events to SwiftUI so its press recognizer also resets.
+        if (event.type == .leftMouseDragged || event.type == .leftMouseUp),
+           let store, store.drag != nil, let contentView {
+            let p = contentView.convert(event.locationInWindow, from: nil)
+            let point = CGPoint(x: p.x, y: contentView.isFlipped ? p.y : contentView.bounds.height - p.y)
+            if event.type == .leftMouseUp { store.endDrag(at: point) }
+            else { store.updateDrag(to: point) }
+        }
         super.sendEvent(event)
     }
 
@@ -387,14 +397,14 @@ final class LauncherController {
     }
 
     private func handleScroll(_ event: NSEvent) -> Bool {
-        guard store.tabDraft == nil, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else {
+        guard store.drag == nil, store.tabDraft == nil, !store.showingList, store.openFolderID == nil, !store.showingOrganizer else {
             resetSwipe()
             stopPagingFrames()
             if store.swipeOffset != 0 { store.swipeOffset = 0 }
             return false
         }
         // Finish a gesture even if the pointer has crossed onto the tabs.
-        guard !store.overFavorites, !store.overTabBar || swipeAxisHorizontal != nil else { return false }
+        guard !store.overTabBar || swipeAxisHorizontal != nil else { return false }
         guard event.momentumPhase.isEmpty else { return true }
         let width = max(1, store.gridViewport?.width ?? panel.frame.width)
         func bounded(_ x: CGFloat) -> CGFloat {
