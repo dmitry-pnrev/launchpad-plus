@@ -6,11 +6,13 @@
 
 An independent fork of [MacBook Launchpad](https://github.com/shivvyas2/macbook-launchpad) by Shiv Vyas, maintained by [dmitry-pnrev](https://github.com/dmitry-pnrev). Open your apps with **Option + Space**, switch between workspaces and launch the apps for a task together.
 
-**macOS 26 or later · Apple Silicon and Intel build targets · Russian interface**
+**macOS 26 or later · Apple Silicon and Intel · English and Russian interface**
 
-[![Build locally for Mac](docs/build.svg)](#build-for-macos)
+[![Download for macOS (DMG)](docs/download.svg)](https://github.com/dmitry-pnrev/launchpad-plus/releases/download/v1.18.1/Launchpad-Plus-1.18.1.dmg)
 
-Version 1.18.0 is a source preview. There is no published installer for this fork yet.
+[Version 1.18.1 · DMG · 3.8 MB](https://github.com/dmitry-pnrev/launchpad-plus/releases/tag/v1.18.1) · [Build from source](#build-for-macos)
+
+Open the DMG and drag Launchpad Plus into Applications. The universal build is ad hoc signed and has not been notarized by Apple, so macOS may block the first launch.
 
 English is the default on first launch. Choose **Settings → Language → Русский** to switch to Russian. Your choice is saved automatically.
 
