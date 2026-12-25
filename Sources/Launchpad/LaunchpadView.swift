@@ -390,11 +390,10 @@ struct EntryCell: View {
             // Where the dragged icon will land when released.
             .overlay { if isDragged && store.folderTargetID == nil { LandingSlot(iconSize: layout.iconSize) } }
             .contentShape(Rectangle())
-            .onTapGesture { if !store.isEditing { open() } }
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
             })
-            .arrangeGesture(store, id: entry.id, source: .grid, iconSize: layout.iconSize)
+            .arrangeGesture(store, id: entry.id, source: .grid, iconSize: layout.iconSize, activate: open)
             .reportsFrame(LaunchpadStore.frameKey(entry.id, inFolder: false), to: store)
             .contextMenu { menu }
     }
@@ -649,6 +648,7 @@ struct FolderOverlay: View {
                         Image(systemName: addingApps ? "checkmark" : "plus")
                             .font(.system(size: 14, weight: .semibold))
                             .frame(width: 30, height: 30)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .launchpadGlass(.regular.interactive(), in: .circle)
@@ -678,11 +678,10 @@ struct FolderOverlay: View {
                                     .frame(width: cell.width, height: cell.height)
                                     .overlay { if store.drag?.id == path { LandingSlot(iconSize: size) } }
                                     .contentShape(Rectangle())
-                                    .onTapGesture { if !store.isEditing { store.launch(app) } }
                                     .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                                         withAnimation(.spring(duration: 0.3)) { store.isEditing = true }
                                     })
-                                    .arrangeGesture(store, id: path, source: .folder(folder.id), iconSize: size)
+                                    .arrangeGesture(store, id: path, source: .folder(folder.id), iconSize: size) { store.launch(app) }
                                     .reportsFrame(LaunchpadStore.frameKey(path, inFolder: true), to: store)
                                     .contextMenu { AppMenu(store: store, app: app, folderID: folder.id) }
                             }
@@ -746,6 +745,7 @@ struct CircleButton: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(width: 40, height: 40)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .launchpadGlass(.regular.interactive(), in: .circle)

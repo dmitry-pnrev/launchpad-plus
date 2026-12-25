@@ -11,6 +11,7 @@ struct DragState: Equatable {
     var source: Source
     var grabOffset: CGSize      // icon center minus pointer
     var iconSize: CGFloat
+    let wasEditing: Bool
 }
 
 /// The pointer during a drag. Kept apart from the store's other state so that moving the mouse only
@@ -49,7 +50,7 @@ extension LaunchpadStore {
         pointer.location = start
         pointer.settling = false
         drag = DragState(id: id, source: source,
-                         grabOffset: CGSize(width: center.x - start.x, height: center.y - start.y), iconSize: iconSize)
+                         grabOffset: CGSize(width: center.x - start.x, height: center.y - start.y), iconSize: iconSize, wasEditing: isEditing)
         if !isEditing { withAnimation(.snappy(duration: 0.25)) { isEditing = true } }
     }
 
@@ -116,6 +117,7 @@ extension LaunchpadStore {
         cancelPending()
         stopFollowingMouse()
         guard let current = drag else { return }
+        if !current.wasEditing { isEditing = false }
         var landing = cellFrames[Self.frameKey(current.id, inFolder: current.source != .grid)]
         if current.source == .grid, let target = folderTargetID {
             landing = cellFrames[Self.frameKey(target, inFolder: false)]
@@ -141,6 +143,7 @@ extension LaunchpadStore {
     func cancelDrag() {
         cancelPending()
         stopFollowingMouse()
+        if drag?.wasEditing == false { isEditing = false }
         drag = nil
         pointer.settling = false
         folderTargetID = nil
@@ -226,15 +229,24 @@ extension View {
         .onDisappear { store.cellFrames[key] = nil }
     }
 
-    /// The drag-to-rearrange gesture shared by grid and folder cells.
-    func arrangeGesture(_ store: LaunchpadStore, id: String, source: DragState.Source, iconSize: CGFloat) -> some View {
-        gesture(
-            DragGesture(minimumDistance: 4, coordinateSpace: .named(launchpadSpace))
+    /// One recognizer owns the press so small pointer movements cannot fall between tap and drag.
+    func arrangeGesture(_ store: LaunchpadStore, id: String, source: DragState.Source,
+                        iconSize: CGFloat, activate: @escaping () -> Void) -> some View {
+        let threshold: CGFloat = 10
+        return simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(launchpadSpace))
                 .onChanged { value in
+                    guard store.drag != nil || hypot(value.translation.width, value.translation.height) >= threshold else { return }
                     store.beginDrag(id, source: source, at: value.startLocation, iconSize: iconSize)
                     store.updateDrag(to: value.location)
                 }
-                .onEnded { _ in store.endDrag() }
+                .onEnded { value in
+                    if let drag = store.drag, !store.pointer.settling {
+                        if drag.id == id { store.endDrag() }
+                    } else if !store.isEditing && hypot(value.translation.width, value.translation.height) < threshold {
+                        activate()
+                    }
+                }
         )
     }
 
